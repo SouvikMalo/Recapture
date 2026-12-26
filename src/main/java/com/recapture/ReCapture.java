@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.recapture.recorder.RecordingManager;
 import com.recapture.ui.RecordingInfo;
+import com.recapture.ui.ReplayLauncher;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -23,6 +24,13 @@ import java.nio.file.Path;
 public final class ReCapture implements ClientModInitializer {
 	public static final String MOD_ID = "recapture";
 
+	private static RecordingManager recorderInstance;
+
+	/** For mixins. Null until the mod has initialized. */
+	public static RecordingManager recorder() {
+		return recorderInstance;
+	}
+
 	@Override
 	public void onInitializeClient() {
 		Path root = FabricLoader.getInstance().getGameDir().resolve("recordings");
@@ -30,16 +38,26 @@ public final class ReCapture implements ClientModInitializer {
 		RecordingManager recorder = new RecordingManager(root,
 				saved -> info.showInfo(saved.getFileName().toString()));
 
+		recorderInstance = recorder;
+		ReplayLauncher replay = new ReplayLauncher(root, recorder);
+
 		// Rebindable in Options > Controls > Key Binds. Minecraft saves the choice.
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 		KeyMapping toggle = KeyBindingHelper.registerKeyBinding(new KeyMapping(
 				"key.recapture.toggle_recording", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F9, category));
 
+		KeyMapping library = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+				"key.recapture.recordings", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F10, category));
+
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (toggle.consumeClick()) {
 				recorder.toggle(client);
 			}
+			while (library.consumeClick()) {
+				replay.openList(client);
+			}
 			recorder.tick(client);
+			replay.tick(client);
 		});
 		// DISCONNECT may fire on the network thread, so hop to the client thread.
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> recorder.stop(client)));
@@ -67,6 +85,15 @@ public final class ReCapture implements ClientModInitializer {
 							info.showList();
 							return 1;
 						}))
+						.then(ClientCommandManager.literal("replay")
+								.executes(c -> {
+									replay.load(null);
+									return 1;
+								})
+								.then(ClientCommandManager.argument("name", StringArgumentType.word()).executes(c -> {
+									replay.load(StringArgumentType.getString(c, "name"));
+									return 1;
+								})))
 						.then(ClientCommandManager.literal("info")
 								.executes(c -> {
 									info.showInfo(null);

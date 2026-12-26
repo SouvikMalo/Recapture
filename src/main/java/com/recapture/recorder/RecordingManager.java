@@ -1,5 +1,6 @@
 package com.recapture.recorder;
 
+import com.recapture.storage.CameraSample;
 import com.recapture.storage.RecordingMetadata;
 import com.recapture.storage.RecordingWriter;
 import net.fabricmc.loader.api.FabricLoader;
@@ -24,6 +25,7 @@ public final class RecordingManager {
 	private RecordingWriter writer;
 	private RecordingWriter lastWriter;
 	private long startNanos;
+	private long lastFrameNanos;
 	private boolean warned;
 
 	public RecordingManager(Path root, Consumer<Path> onSaved) {
@@ -33,6 +35,19 @@ public final class RecordingManager {
 
 	public boolean isRecording() {
 		return writer != null;
+	}
+
+	/** Called once per rendered frame with the final camera. */
+	public void frame(String dimension, double x, double y, double z, float yaw, float pitch, float fov) {
+		if (writer == null) {
+			return;
+		}
+		long now = System.nanoTime();
+		if (now - lastFrameNanos < 8_000_000L) {
+			return; // cap at 125 per second
+		}
+		lastFrameNanos = now;
+		writer.offer(new CameraSample((now - startNanos) / 1_000L, dimension, x, y, z, yaw, pitch, fov));
 	}
 
 	public long elapsedSeconds() {

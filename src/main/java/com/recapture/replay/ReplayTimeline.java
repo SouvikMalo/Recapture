@@ -1,0 +1,93 @@
+package com.recapture.replay;
+
+import com.recapture.storage.CameraSample;
+import com.recapture.storage.PlayerSample;
+import com.recapture.storage.RecordingReader;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Recording data loaded into memory, looked up and interpolated by time. No Minecraft classes. */
+public final class ReplayTimeline {
+	private static final long MAX_GAP_MICROS = 500_000;
+	private static final double TELEPORT_BLOCKS = 8;
+
+	private final List<PlayerSample> movement;
+	private final List<CameraSample> camera;
+
+	private ReplayTimeline(List<PlayerSample> movement, List<CameraSample> camera) {
+		this.movement = movement;
+		this.camera = camera;
+	}
+
+	/** Reads from disk: call off the game thread. */
+	public static ReplayTimeline load(Path recording) throws IOException {
+		int fov = RecordingReader.readMetadata(recording).fov;
+		List<PlayerSample> movement = new ArrayList<>();
+		List<CameraSample> camera = new ArrayList<>();
+		RecordingReader.readSamples(recording, movement::add);
+		RecordingReader.readCamera(recording, camera::add);
+		if (movement.isEmpty()) {
+			throw new IOException("Recording has no movement data");
+		}
+		if (camera.isEmpty()) { // Milestone 1 recording: build a 20 Hz camera from movement
+			for (PlayerSample s : movement) {
+				camera.add(new CameraSample(s.timeMicros(), s.dimension(), s.x(), s.y() + s.eyeHeight(), s.z(),
+						s.yaw(), s.pitch(), fov));
+			}
+		}
+		return new ReplayTimeline(movement, camera);
+	}
+
+	public long durationMicros() {
+		return Math.max(movement.get(movement.size() - 1).timeMicros(), camera.get(camera.size() - 1).timeMicros());
+	}
+
+	public PlayerSample playerAt(long time) {
+		int low = 0, high = movement.size() - 1;
+		while (low < high) {
+			int mid = (low + high + 1) >>> 1;
+			if (movement.get(mid).timeMicros() <= time) {
+				low = mid;
+			} else {
+				high = mid - 1;
+			}
+		}
+		return movement.get(low);
+	}
+
+	public CameraSample cameraAt(long time) {
+		int low = 0, high = camera.size() - 1;
+		while (low < high) {
+			int mid = (low + high + 1) >>> 1;
+			if (camera.get(mid).timeMicros() <= time) {
+				low = mid;
+			} else {
+				high = mid - 1;
+			}
+		}
+		CameraSample a = camera.get(low);
+		if (time <= a.timeMicros() || low + 1 >= camera.size()) {
+			return a;
+		}
+		CameraSample b = camera.get(low + 1);
+		long gap = b.timeMicros() - a.timeMicros();
+		double dx = b.x() - a.x(), dy = b.y() - a.y(), dz = b.z() - a.z();
+		// Never glide across a portal, teleport or gap in the data.
+		if (gap <= 0 || gap > MAX_GAP_MICROS || !a.dimension().equals(b.dimension())
+				|| dx * dx + dy * dy + dz * dz > TELEPORT_BLOCKS * TELEPORT_BLOCKS) {
+			return a;
+		}
+		double t = (double) (time - a.timeMicros()) / gap;
+		return new CameraSample(time, a.dimension(), a.x() + dx * t, a.y() + dy * t, a.z() + dz * t,
+				angle(a.yaw(), b.yaw(), t), angle(a.pitch(), b.pitch(), t), (float) (a.fov() + (b.fov() - a.fov()) * t));
+	}
+
+	/** Interpolates along the shortest way round the circle. */
+	private static float angle(float from, float to, double t) {
+		float delta = ((to - from) % 360 + 540) % 360 - 180;
+		return (float) (from + delta * t);
+	}
+}

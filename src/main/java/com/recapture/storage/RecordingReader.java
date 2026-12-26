@@ -45,12 +45,32 @@ public final class RecordingReader {
 		return data;
 	}
 
-	/** Streams every readable sample. Returns true if the file was damaged or cut short. */
+	/** Streams every readable movement sample. Returns true if the file was damaged or cut short. */
 	public static boolean readSamples(Path recording, Consumer<PlayerSample> sink) throws IOException {
-		try (DataInputStream in = new DataInputStream(
-				new BufferedInputStream(Files.newInputStream(RecordingFiles.movement(recording))))) {
+		return readChunks(RecordingFiles.movement(recording), (dimension, in) -> sink.accept(new PlayerSample(
+				in.readLong(), dimension, in.readDouble(), in.readDouble(), in.readDouble(),
+				in.readFloat(), in.readFloat(), in.readFloat(), in.readBoolean())));
+	}
+
+	/** Like readSamples, for frames. Milestone 1 recordings have none. */
+	public static boolean readCamera(Path recording, Consumer<CameraSample> sink) throws IOException {
+		Path file = RecordingFiles.camera(recording);
+		if (!Files.exists(file)) {
+			return false;
+		}
+		return readChunks(file, (dimension, in) -> sink.accept(new CameraSample(
+				in.readLong(), dimension, in.readDouble(), in.readDouble(), in.readDouble(),
+				in.readFloat(), in.readFloat(), in.readFloat())));
+	}
+
+	private interface Decoder {
+		void decode(String dimension, DataInputStream in) throws IOException;
+	}
+
+	private static boolean readChunks(Path file, Decoder decoder) throws IOException {
+		try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
 			if (in.readInt() != RecordingFiles.FILE_MAGIC) {
-				throw new IOException("Not a ReCapture movement file");
+				throw new IOException("Not a ReCapture data file");
 			}
 			if (in.readInt() > RecordingMetadata.FORMAT_VERSION) {
 				throw new IOException("Recording needs a newer ReCapture");
@@ -72,21 +92,17 @@ public final class RecordingReader {
 				if (payload.length != length || (int) crc.getValue() != expectedCrc) {
 					return true;
 				}
-				readChunk(payload, sink);
+				try (DataInputStream chunk = new DataInputStream(
+						new InflaterInputStream(new ByteArrayInputStream(payload)))) {
+					String dimension = chunk.readUTF();
+					int count = chunk.readInt();
+					for (int i = 0; i < count; i++) {
+						decoder.decode(dimension, chunk);
+					}
+				}
 			}
 		} catch (EOFException e) {
 			return true;
-		}
-	}
-
-	private static void readChunk(byte[] payload, Consumer<PlayerSample> sink) throws IOException {
-		try (DataInputStream in = new DataInputStream(new InflaterInputStream(new ByteArrayInputStream(payload)))) {
-			String dimension = in.readUTF();
-			int count = in.readInt();
-			for (int i = 0; i < count; i++) {
-				sink.accept(new PlayerSample(in.readLong(), dimension, in.readDouble(), in.readDouble(),
-						in.readDouble(), in.readFloat(), in.readFloat(), in.readFloat(), in.readBoolean()));
-			}
 		}
 	}
 

@@ -25,23 +25,19 @@ import java.util.zip.Deflater;
  */
 public final class RecordingWriter {
 	static final int SAMPLES_PER_CHUNK = 100; // 5 seconds at 20 ticks per second
-	private static final int QUEUE_CAPACITY = 1200; // 60 seconds of backlog
+	private static final int QUEUE_CAPACITY = 6000; // over 40 seconds of backlog
 
 	private final Path directory;
 	private final RecordingMetadata metadata;
 	private final Consumer<IOException> onClosed;
-	private final BlockingQueue<PlayerSample> queue = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
+	private final BlockingQueue<Sample> queue = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
 	private final AtomicLong dropped = new AtomicLong();
 	private final Thread thread;
 	private volatile boolean closing;
 	private volatile boolean failed;
 
 	// Used only by the writer thread.
-	private final ByteArrayOutputStream chunk = new ByteArrayOutputStream(8192);
-	private final DataOutputStream chunkOut = new DataOutputStream(chunk);
 	private final Deflater deflater = new Deflater(Deflater.BEST_SPEED);
-	private String chunkDimension;
-	private int chunkCount;
 
 	/** @param onClosed runs on the writer thread; the argument is null on success. */
 	public RecordingWriter(Path directory, RecordingMetadata metadata, Consumer<IOException> onClosed) {
@@ -55,7 +51,7 @@ public final class RecordingWriter {
 	}
 
 	/** Never blocks. Call from one thread only. */
-	public boolean offer(PlayerSample sample) {
+	public boolean offer(Sample sample) {
 		if (closing || failed) {
 			return false;
 		}
@@ -106,83 +102,117 @@ public final class RecordingWriter {
 	}
 
 	private void writeAll() throws IOException, InterruptedException {
-		Path file = RecordingFiles.movement(directory);
-		Files.createDirectories(file.getParent());
+		Files.createDirectories(directory);
 		RecordingFiles.writeMetadata(directory, metadata);
-		try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-			ByteBuffer header = ByteBuffer.allocate(8);
-			header.putInt(RecordingFiles.FILE_MAGIC).putInt(RecordingMetadata.FORMAT_VERSION).flip();
-			writeFully(channel, header);
-
+		try (Track movement = new Track(RecordingFiles.movement(directory), SAMPLES_PER_CHUNK);
+				Track camera = new Track(RecordingFiles.camera(directory), SAMPLES_PER_CHUNK * 3)) {
 			while (true) {
 				// Read the flag before polling so a last-moment sample cannot be missed.
 				boolean stopRequested = closing;
-				PlayerSample sample = queue.poll(100, TimeUnit.MILLISECONDS);
+				Sample sample = queue.poll(100, TimeUnit.MILLISECONDS);
 				if (sample == null) {
 					if (stopRequested) {
 						break;
 					}
-					continue;
-				}
-				if (chunkCount > 0 && !sample.dimension().equals(chunkDimension)) {
-					flushChunk(channel);
-				}
-				append(sample);
-				if (chunkCount >= SAMPLES_PER_CHUNK) {
-					flushChunk(channel);
+				} else if (sample instanceof PlayerSample player) {
+					movement.add(player);
+					metadata.samplesWritten++;
+					metadata.durationMicros = player.timeMicros();
+				} else {
+					camera.add(sample);
 				}
 			}
-			flushChunk(channel);
-			channel.force(false);
+			movement.finish();
+			camera.finish();
 		}
 		metadata.status = "complete";
 		metadata.samplesDropped = dropped.get();
 		RecordingFiles.writeMetadata(directory, metadata);
 	}
 
-	private void append(PlayerSample s) throws IOException {
-		chunkDimension = s.dimension();
-		chunkOut.writeLong(s.timeMicros());
-		chunkOut.writeDouble(s.x());
-		chunkOut.writeDouble(s.y());
-		chunkOut.writeDouble(s.z());
-		chunkOut.writeFloat(s.yaw());
-		chunkOut.writeFloat(s.pitch());
-		chunkOut.writeFloat(s.eyeHeight());
-		chunkOut.writeBoolean(s.paused());
-		chunkCount++;
-		metadata.samplesWritten++;
-		metadata.durationMicros = s.timeMicros();
-	}
+	/** One data file made of chunks: magic, length, CRC32, deflate(dimension, count, samples). */
+	private final class Track implements AutoCloseable {
+		private final FileChannel channel;
+		private final int samplesPerChunk;
+		private final ByteArrayOutputStream chunk = new ByteArrayOutputStream(8192);
+		private final DataOutputStream out = new DataOutputStream(chunk);
+		private String dimension;
+		private int count;
 
-	/** Chunk: magic, payload length, CRC32 of payload, payload = deflate(dimension, count, samples). */
-	private void flushChunk(FileChannel channel) throws IOException {
-		if (chunkCount == 0) {
-			return;
+		Track(Path file, int samplesPerChunk) throws IOException {
+			this.samplesPerChunk = samplesPerChunk;
+			Files.createDirectories(file.getParent());
+			channel = FileChannel.open(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+			ByteBuffer header = ByteBuffer.allocate(8);
+			header.putInt(RecordingFiles.FILE_MAGIC).putInt(RecordingMetadata.FORMAT_VERSION).flip();
+			writeFully(channel, header);
 		}
-		ByteArrayOutputStream raw = new ByteArrayOutputStream(chunk.size() + 64);
-		DataOutputStream out = new DataOutputStream(raw);
-		out.writeUTF(chunkDimension);
-		out.writeInt(chunkCount);
-		chunk.writeTo(out);
 
-		deflater.reset();
-		deflater.setInput(raw.toByteArray());
-		deflater.finish();
-		ByteArrayOutputStream packed = new ByteArrayOutputStream(raw.size());
-		byte[] buffer = new byte[4096];
-		while (!deflater.finished()) {
-			packed.write(buffer, 0, deflater.deflate(buffer));
+		void add(Sample sample) throws IOException {
+			if (count > 0 && !sample.dimension().equals(dimension)) {
+				flush();
+			}
+			dimension = sample.dimension();
+			out.writeLong(sample.timeMicros());
+			if (sample instanceof PlayerSample s) {
+				out.writeDouble(s.x());
+				out.writeDouble(s.y());
+				out.writeDouble(s.z());
+				out.writeFloat(s.yaw());
+				out.writeFloat(s.pitch());
+				out.writeFloat(s.eyeHeight());
+				out.writeBoolean(s.paused());
+			} else if (sample instanceof CameraSample s) {
+				out.writeDouble(s.x());
+				out.writeDouble(s.y());
+				out.writeDouble(s.z());
+				out.writeFloat(s.yaw());
+				out.writeFloat(s.pitch());
+				out.writeFloat(s.fov());
+			}
+			if (++count >= samplesPerChunk) {
+				flush();
+			}
 		}
-		byte[] payload = packed.toByteArray();
-		CRC32 crc = new CRC32();
-		crc.update(payload);
 
-		ByteBuffer frame = ByteBuffer.allocate(12 + payload.length);
-		frame.putInt(RecordingFiles.CHUNK_MAGIC).putInt(payload.length).putInt((int) crc.getValue()).put(payload).flip();
-		writeFully(channel, frame);
-		chunk.reset();
-		chunkCount = 0;
+		private void flush() throws IOException {
+			if (count == 0) {
+				return;
+			}
+			ByteArrayOutputStream raw = new ByteArrayOutputStream(chunk.size() + 64);
+			DataOutputStream head = new DataOutputStream(raw);
+			head.writeUTF(dimension);
+			head.writeInt(count);
+			chunk.writeTo(head);
+
+			deflater.reset();
+			deflater.setInput(raw.toByteArray());
+			deflater.finish();
+			ByteArrayOutputStream packed = new ByteArrayOutputStream(raw.size());
+			byte[] buffer = new byte[4096];
+			while (!deflater.finished()) {
+				packed.write(buffer, 0, deflater.deflate(buffer));
+			}
+			byte[] payload = packed.toByteArray();
+			CRC32 crc = new CRC32();
+			crc.update(payload);
+
+			ByteBuffer frame = ByteBuffer.allocate(12 + payload.length);
+			frame.putInt(RecordingFiles.CHUNK_MAGIC).putInt(payload.length).putInt((int) crc.getValue()).put(payload).flip();
+			writeFully(channel, frame);
+			chunk.reset();
+			count = 0;
+		}
+
+		void finish() throws IOException {
+			flush();
+			channel.force(false);
+		}
+
+		@Override
+		public void close() throws IOException {
+			channel.close();
+		}
 	}
 
 	private static void writeFully(FileChannel channel, ByteBuffer buffer) throws IOException {

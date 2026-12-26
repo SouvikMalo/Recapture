@@ -23,6 +23,10 @@ final class RecordingFiles {
 		return recording.resolve("player").resolve("movement.bin");
 	}
 
+	static Path camera(Path recording) {
+		return recording.resolve("camera").resolve("frames.bin");
+	}
+
 	static Path metadata(Path recording) {
 		return recording.resolve("metadata.json");
 	}

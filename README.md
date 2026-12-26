@@ -1,13 +1,19 @@
 # ReCapture
 
 Data-based gameplay recorder for Minecraft Java 1.21.11 (Fabric, client-side).
-**Milestone 1:** records player position and camera, saves `.rcr` directories, reads them back.
+**Phase 2:** records movement and per-frame camera/FOV, and replays the camera in singleplayer.
 
 ## Verification status
-- Storage writer/reader: compiled and tested (round trip, dimension change, truncated file).
-- Minecraft-facing code and Gradle build: **not yet compiled or run** (the authoring sandbox
-  could not reach the Fabric or Mojang servers). Fabric API signatures were checked against
-  Fabric API's 1.21.11 sources. Your first `./gradlew build` is the real test.
+- Storage and timeline: compiled and tested without Minecraft.
+- Phase 1 game code: built and ran on the developer's PC.
+- **Phase 2 game code (mixins, screens): not yet compiled or run.**
+
+## Replay
+Open the world you recorded in, allow cheats, `/gamemode spectator`, then press **F10** or run
+`/recapture replay`. Space play/pause, Left/Right seek 5 s, Up/Down speed (0.25x to 4x),
+`,` `.` frame step, H hide controls, Esc exit. Your character is moved along the path so chunks
+load, and is returned afterwards. The world is shown as it is now. Player model, hand, HUD and
+entities are not replayed. Changing dimension pauses the replay.
 
 ## Toolchain
 Minecraft 1.21.11, Fabric Loader 0.20.1, Fabric API 0.141.7+1.21.11, Loom 1.20-SNAPSHOT,
@@ -25,7 +31,7 @@ with `--release 21` and runs on Java 21. The devcontainer installs it for you.
        ./gradlew build
 
 The first build downloads Minecraft and takes several minutes. The mod is
-`build/libs/recapture-0.1.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
+`build/libs/recapture-0.2.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
 
 ## Test on Windows
 1. Install Fabric Loader 0.20.1 or newer for 1.21.11 with the installer from fabricmc.net.
@@ -41,7 +47,7 @@ The first build downloads Minecraft and takes several minutes. The mod is
 
 If anything fails, send the build output or `.minecraft\logs\latest.log`.
 
-## Recording format (v1)
+## Recording format
 
     recordings/<date>_<mode>.rcr/
       metadata.json          status, versions, window size, GUI scale, FOV, counts
@@ -77,7 +83,10 @@ dropped like this: the recording will instead be marked incomplete and stopped.
   Pixel-identical output is not promised.
 
 ## Feature status
-**Implemented (needs in-game testing):** record key and commands, position/camera/timestamps,
-background compressed writing, list and info.
-**Partial:** recovery (reads up to the damaged point; does not repair files).
-**Not implemented:** replay, world, entities, UI, audio, video export, FFmpeg settings.
+**Implemented (Phase 2 needs in-game testing):** recording, list and info, camera and FOV replay,
+play/pause, seek, speed, frame step.
+**Partial:** recovery (reads up to the damaged point); replay across dimensions.
+**Not implemented:** world, entity, UI and audio reconstruction, video export, FFmpeg settings.
+
+Format 2 adds `camera/frames.bin` (same chunks; `long micros, double x,y,z, float yaw,pitch,fov`).
+Format 1 recordings still replay, at 20 samples per second.

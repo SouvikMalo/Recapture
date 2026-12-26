@@ -1,0 +1,152 @@
+package com.recapture.replay;
+
+import com.recapture.storage.CameraSample;
+import com.recapture.storage.PlayerSample;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.phys.Vec3;
+
+/** The one active replay. Client thread only. */
+public final class ReplaySession {
+	private static final float[] SPEEDS = {0.25f, 0.5f, 1, 2, 4};
+	private static ReplaySession active;
+
+	private final ReplayTimeline timeline;
+	private final String startDimension;
+	private final Vec3 startPosition;
+	private final boolean startHideGui;
+	private final CameraType startCameraType;
+	private long time;
+	private long lastNanos = System.nanoTime();
+	private int speed = 2;
+	private boolean playing = true;
+
+	private ReplaySession(Minecraft client, ReplayTimeline timeline) {
+		this.timeline = timeline;
+		this.startDimension = dimension(client);
+		this.startPosition = client.player.position();
+		this.startHideGui = client.options.hideGui;
+		this.startCameraType = client.options.getCameraType();
+		client.options.hideGui = true;
+		client.options.setCameraType(CameraType.FIRST_PERSON);
+	}
+
+	/** Returns null on success, otherwise why replay cannot start. */
+	public static String start(Minecraft client, ReplayTimeline timeline) {
+		if (client.player == null || client.level == null) {
+			return "Open a world first";
+		}
+		if (!client.hasSingleplayerServer()) {
+			return "Replay works only in singleplayer for now";
+		}
+		if (!client.player.isSpectator()) {
+			return "Type /gamemode spectator first (cheats must be allowed)";
+		}
+		if (!timeline.playerAt(0).dimension().equals(dimension(client))) {
+			return "Go to " + timeline.playerAt(0).dimension() + " first";
+		}
+		stop(client);
+		active = new ReplaySession(client, timeline);
+		return null;
+	}
+
+	public static void stop(Minecraft client) {
+		ReplaySession session = active;
+		if (session == null) {
+			return;
+		}
+		active = null;
+		client.options.hideGui = session.startHideGui;
+		client.options.setCameraType(session.startCameraType);
+		LocalPlayer player = client.player;
+		if (player != null && client.level != null && session.startDimension.equals(dimension(client))) {
+			player.setPos(session.startPosition.x, session.startPosition.y, session.startPosition.z);
+			player.setDeltaMovement(Vec3.ZERO);
+		}
+	}
+
+	public static ReplaySession active() {
+		return active;
+	}
+
+	private static String dimension(Minecraft client) {
+		return client.level.dimension().identifier().toString();
+	}
+
+	/** Advances the clock by real time and returns the camera for this frame. */
+	public CameraSample frame() {
+		long now = System.nanoTime();
+		if (playing) {
+			long step = Math.min((now - lastNanos) / 1_000L, 1_000_000L);
+			time += (long) (step * SPEEDS[speed]);
+			if (time >= timeline.durationMicros()) {
+				time = timeline.durationMicros();
+				playing = false;
+			}
+		}
+		lastNanos = now;
+		return timeline.cameraAt(time);
+	}
+
+	/**
+	 * Keeps the spectator player on the recorded path so that chunks load there.
+	 * Returns false if the recording is now in another dimension.
+	 */
+	public boolean tick(Minecraft client) {
+		PlayerSample s = timeline.playerAt(time);
+		if (client.player == null || client.level == null || !client.player.isSpectator()
+				|| !s.dimension().equals(dimension(client))) {
+			playing = false;
+			return false;
+		}
+		client.player.setPos(s.x(), s.y(), s.z());
+		client.player.setDeltaMovement(Vec3.ZERO);
+		return true;
+	}
+
+	public float fov() {
+		return timeline.cameraAt(time).fov();
+	}
+
+	public long time() {
+		return time;
+	}
+
+	public long duration() {
+		return timeline.durationMicros();
+	}
+
+	public boolean playing() {
+		return playing;
+	}
+
+	public float speed() {
+		return SPEEDS[speed];
+	}
+
+	public void togglePlay() {
+		if (!playing && time >= duration()) {
+			time = 0;
+		}
+		playing = !playing;
+	}
+
+	public void seek(long micros) {
+		time = Math.max(0, Math.min(micros, duration()));
+	}
+
+	/** One 60 FPS frame forwards or backwards. */
+	public void step(int frames) {
+		playing = false;
+		seek(time + frames * 16_667L);
+	}
+
+	public void changeSpeed(int direction) {
+		speed = Math.max(0, Math.min(SPEEDS.length - 1, speed + direction));
+	}
+
+	public void cycleSpeed() {
+		speed = (speed + 1) % SPEEDS.length;
+	}
+}

@@ -2,7 +2,7 @@ package com.recapture.storage;
 
 /** Serialized to metadata.json with Gson. Add fields freely: old readers ignore unknown ones. */
 public final class RecordingMetadata {
-	public static final int FORMAT_VERSION = 1;
+	public static final int FORMAT_VERSION = 2;
 
 	public int formatVersion = FORMAT_VERSION;
 	public String status = "recording"; // recording | complete | failed

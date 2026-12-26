@@ -3,9 +3,10 @@
   "id": "recapture",
   "version": "${version}",
   "name": "ReCapture",
-  "description": "Data-based gameplay recorder. Milestone 1: player movement and camera.",
+  "description": "Data-based gameplay recorder with basic camera replay.",
   "environment": "client",
   "entrypoints": { "client": ["com.recapture.ReCapture"] },
+  "mixins": ["recapture.mixins.json"],
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "1.21.11",

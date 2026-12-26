@@ -1,4 +1,5 @@
 {
   "key.category.recapture.main": "ReCapture",
-  "key.recapture.toggle_recording": "Start/Stop Recording"
+  "key.recapture.toggle_recording": "Start/Stop Recording",
+  "key.recapture.recordings": "Open Recordings"
 }
