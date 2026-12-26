@@ -1,6 +1,12 @@
 package com.recapture.ui;
 
 import com.recapture.replay.ReplaySession;
+import com.recapture.storage.UiState;
+import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.advancements.AdvancementsScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
@@ -18,6 +24,10 @@ public final class ReplayScreen extends Screen {
 	private Timeline timeline;
 	private boolean hidden;
 	private String warning = "";
+	private Screen recorded; // the screen the player had open, drawn but never given input
+	private int recordedAge;
+	private boolean recordedConfirmed;
+	private boolean leaving;
 
 	private final Runnable quit; // non-null for world playback
 
@@ -40,6 +50,9 @@ public final class ReplayScreen extends Screen {
 		timeline = addRenderableWidget(new Timeline(106, y, width - 114));
 		timeline.active = quit == null; // no seeking in world playback yet
 		hidden = false;
+		if (recorded != null) {
+			recorded.resize(width, height);
+		}
 	}
 
 	private static ReplaySession session() {
@@ -55,14 +68,85 @@ public final class ReplayScreen extends Screen {
 			}
 			return;
 		}
+		if (quit != null) {
+			followRecordedScreen(session.ui());
+		}
 		warning = session.tick(minecraft) ? ""
 				: "Paused: needs spectator mode and the same dimension. Seek back, or press Esc.";
+	}
+
+	/** Called for screen changes while these controls are open. True means handled here. */
+	public boolean intercept(Screen next) {
+		if (quit == null || leaving) {
+			return false;
+		}
+		if (next == null) {
+			recorded = null;
+			return true;
+		}
+		if (next instanceof AbstractContainerScreen || next instanceof DeathScreen) {
+			show(next);
+			return true;
+		}
+		return false;
+	}
+
+	private void show(Screen next) {
+		recorded = next;
+		recordedAge = 0;
+		recordedConfirmed = false;
+		next.init(width, height); // may replace itself, as the creative inventory does
+	}
+
+	private void followRecordedScreen(UiState ui) {
+		minecraft.debugEntries.setOverlayVisible(ui.debug());
+		if (minecraft.player == null) {
+			return;
+		}
+		if (recorded instanceof DeathScreen) {
+			if (minecraft.player.getHealth() > 0) {
+				recorded = null;
+			}
+		} else if (ui.screen() == UiState.INVENTORY) {
+			if (!(recorded instanceof AbstractContainerScreen)) {
+				show(new InventoryScreen(minecraft.player));
+			}
+		} else if (ui.screen() == UiState.PAUSE) {
+			if (!(recorded instanceof PauseScreen)) {
+				show(new PauseScreen(true));
+			}
+		} else if (ui.screen() == UiState.ADVANCEMENTS) {
+			if (!(recorded instanceof AdvancementsScreen)) {
+				show(new AdvancementsScreen(minecraft.getConnection().getAdvancements()));
+			}
+		}
+		if (recorded == null) {
+			return;
+		}
+		recordedConfirmed |= ui.screen() != UiState.NONE;
+		// A container opens from its packet slightly before the recorded state says so.
+		if (ui.screen() == UiState.NONE && !(recorded instanceof DeathScreen)
+				&& (recordedConfirmed || ++recordedAge > 10)) {
+			recorded = null;
+			minecraft.player.containerMenu = minecraft.player.inventoryMenu;
+		} else {
+			recorded.tick();
+		}
 	}
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
 		ReplaySession session = session();
-		if (session == null || hidden) {
+		if (session == null) {
+			return;
+		}
+		if (recorded != null) {
+			UiState ui = session.ui();
+			recorded.renderWithTooltipAndSubtitles(graphics, Math.round(width / 2f + ui.mouseX()),
+					Math.round(height / 2f + ui.mouseY()), delta);
+			graphics.nextStratum(); // controls go on top
+		}
+		if (hidden) {
 			return;
 		}
 		play.setMessage(Component.literal(session.playing() ? "Pause" : "Play"));
@@ -114,6 +198,7 @@ public final class ReplayScreen extends Screen {
 		if (quit == null) {
 			super.onClose();
 		} else {
+			leaving = true;
 			quit.run();
 		}
 	}

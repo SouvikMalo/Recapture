@@ -25,7 +25,7 @@ import java.util.zip.ZipException;
 public final class PacketLog {
 	public static final byte CONFIGURATION = 0, PLAY = 1, CHUNK = 2, SNAPSHOT_END = 3;
 	/** Client-only state (camera type, pose). Never sent to the game. */
-	public static final byte LOCAL = 4;
+	public static final byte LOCAL = 4, UI = 5;
 	private static final long MAX_BACKLOG_BYTES = 96L << 20;
 	private static final int MAX_PACKET_BYTES = 8 << 20;
 
@@ -170,7 +170,7 @@ public final class PacketLog {
 					break;
 				}
 				in.skipNBytes(length);
-				if (kind == SNAPSHOT_END || kind == LOCAL) {
+				if (kind >= SNAPSHOT_END) {
 					continue;
 				}
 				packets++;

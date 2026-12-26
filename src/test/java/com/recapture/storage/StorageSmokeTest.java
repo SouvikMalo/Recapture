@@ -82,6 +82,9 @@ public final class StorageSmokeTest {
 		BodyState body = new BodyState(1, 5, true, 10f, 20f, 3f, 0.5f);
 		check(BodyState.fromBytes(body.toBytes()).equals(body), "body round trip");
 
+		UiState ui = new UiState(UiState.CONTAINER, true, -12.5f, 30f);
+		check(UiState.fromBytes(ui.toBytes()).equals(ui), "ui round trip");
+
 		System.out.println("Storage test passed (recovered " + read.size() + "/250 after truncation)");
 	}
 

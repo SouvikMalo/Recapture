@@ -141,7 +141,7 @@ public final class ReplayServer implements AutoCloseable {
 
 	private static PacketLog.Entry nextForGame(PacketLog.Cursor log) throws IOException {
 		PacketLog.Entry entry = log.next();
-		while (entry != null && entry.kind() == PacketLog.LOCAL) {
+		while (entry != null && entry.kind() >= PacketLog.LOCAL) {
 			entry = log.next();
 		}
 		return entry;

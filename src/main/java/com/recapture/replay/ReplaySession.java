@@ -4,6 +4,7 @@ import com.recapture.mixin.WalkAnimationAccessor;
 import com.recapture.storage.BodyState;
 import com.recapture.storage.CameraSample;
 import com.recapture.storage.PlayerSample;
+import com.recapture.storage.UiState;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -28,6 +29,7 @@ public final class ReplaySession {
 	private final boolean startHideGui;
 	private final CameraType startCameraType;
 	private final GameType startGameType;
+	private final boolean startDebug;
 	private int waitingTicks;
 	private boolean world; // playing a recorded world rather than the loaded save
 	private long time;
@@ -41,6 +43,7 @@ public final class ReplaySession {
 		this.startPosition = client.player.position();
 		this.startHideGui = client.options.hideGui;
 		this.startCameraType = client.options.getCameraType();
+		this.startDebug = client.debugEntries.isOverlayVisible();
 		this.startGameType = client.gameMode.getPlayerMode();
 		client.options.hideGui = true;
 		client.options.setCameraType(CameraType.FIRST_PERSON);
@@ -79,6 +82,7 @@ public final class ReplaySession {
 		}
 		active = null;
 		client.options.hideGui = session.startHideGui;
+		client.debugEntries.setOverlayVisible(session.startDebug);
 		client.options.setCameraType(session.startCameraType);
 		boolean sameDimension = client.level != null && session.startDimension.equals(dimension(client));
 		Vec3 back = session.startPosition;
@@ -212,6 +216,10 @@ public final class ReplaySession {
 
 	public boolean isWorld() {
 		return world;
+	}
+
+	public UiState ui() {
+		return timeline.uiAt(time);
 	}
 
 	public float fov() {

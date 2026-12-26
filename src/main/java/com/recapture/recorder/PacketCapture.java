@@ -3,6 +3,7 @@ package com.recapture.recorder;
 import com.mojang.datafixers.util.Pair;
 import com.recapture.storage.BodyState;
 import com.recapture.storage.PacketLog;
+import com.recapture.storage.UiState;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.client.Minecraft;
@@ -51,6 +52,16 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.slf4j.LoggerFactory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket;
+import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.advancements.AdvancementsScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.sounds.SoundEvent;
@@ -77,6 +88,7 @@ public final class PacketCapture {
 	// Kept from joining, because the server sends these only once.
 	private final List<Packet<?>> configuration = new ArrayList<>();
 	private final List<Packet<?>> playerInfo = new ArrayList<>();
+	private final List<Packet<?>> advancements = new ArrayList<>(); // sent in full only at join
 	private Packet<?> login;
 	private Packet<?> respawn; // the latest one: the login dimension may be out of date
 	private boolean inPlay;
@@ -93,6 +105,10 @@ public final class PacketCapture {
 	private int food, experienceTotal, experienceLevel, selectedSlot, gameMode, swingTime;
 	private boolean swinging;
 	private BlockPos miningPos;
+	private boolean pauseMenu;
+	private AbstractContainerMenu menu;
+	private final List<ItemStack> menuItems = new ArrayList<>();
+	private ItemStack carried = ItemStack.EMPTY;
 	private int miningStage = -1;
 	private int cameraType = -1, pose = -1;
 
@@ -119,6 +135,7 @@ public final class PacketCapture {
 			if (inPlay || configuration.size() > 2000) { // a new server or reconfiguration
 				configuration.clear();
 				playerInfo.clear();
+				advancements.clear();
 				login = null;
 				respawn = null;
 				inPlay = false;
@@ -143,6 +160,9 @@ public final class PacketCapture {
 						: Component.literal(chat.body().content());
 				packet = new ClientboundSystemChatPacket(chat.chatType().decorate(content), false);
 			}
+			if (packet instanceof ClientboundUpdateAdvancementsPacket && advancements.size() < 500) {
+				advancements.add(packet);
+			}
 			writePlay(packet, game.registryAccess(),
 					packet instanceof ClientboundLevelChunkWithLightPacket ? PacketLog.CHUNK : PacketLog.PLAY);
 		}
@@ -153,6 +173,9 @@ public final class PacketCapture {
 		startNanos = nanos;
 		skipped = 0;
 		miningPos = null;
+		pauseMenu = false;
+		menu = null;
+		carried = ItemStack.EMPTY;
 		miningStage = -1;
 		cameraType = -1;
 		pose = -1;
@@ -179,6 +202,7 @@ public final class PacketCapture {
 			writePlay(respawn, registry, PacketLog.PLAY);
 		}
 		playerInfo.forEach(p -> writePlay(p, registry, PacketLog.PLAY));
+		advancements.forEach(p -> writePlay(p, registry, PacketLog.PLAY));
 
 		int centerX = self.getBlockX() >> 4, centerZ = self.getBlockZ() >> 4;
 		writePlay(new ClientboundSetChunkCacheCenterPacket(centerX, centerZ), registry, PacketLog.PLAY);
@@ -241,6 +265,7 @@ public final class PacketCapture {
 		try {
 			recordState(client, false);
 			writeBody(client);
+			recordScreen(client);
 		} catch (RuntimeException e) {
 			skipped++;
 		}
@@ -292,6 +317,55 @@ public final class PacketCapture {
 		swinging = self.swinging;
 		swingTime = self.swingTime;
 		recordMining(client, registry);
+	}
+
+	/** Which screen is open, where the mouse is, and what moved between slots. */
+	private void recordScreen(Minecraft client) {
+		Screen screen = client.screen;
+		// Anything opened from the pause menu is recorded as the pause menu itself.
+		pauseMenu = screen != null && (pauseMenu || screen instanceof PauseScreen);
+		int type = pauseMenu ? UiState.PAUSE
+				: screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen ? UiState.INVENTORY
+				: screen instanceof AdvancementsScreen ? UiState.ADVANCEMENTS
+				: screen instanceof AbstractContainerScreen ? UiState.CONTAINER : UiState.NONE;
+
+		if (!pauseMenu && screen instanceof AbstractContainerScreen && !(screen instanceof CreativeModeInventoryScreen)) {
+			recordSlots(client);
+		} else {
+			menu = null;
+		}
+
+		var window = client.getWindow();
+		double x = client.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth();
+		double y = client.mouseHandler.ypos() * window.getGuiScaledHeight() / window.getScreenHeight();
+		boolean inGame = screen == null;
+		UiState state = new UiState(type, client.debugEntries.isOverlayVisible(),
+				inGame ? 0 : (float) (x - window.getGuiScaledWidth() / 2.0),
+				inGame ? 0 : (float) (y - window.getGuiScaledHeight() / 2.0));
+		log.add((System.nanoTime() - startNanos) / 1_000L, PacketLog.UI, state.toBytes());
+	}
+
+	/** The server does not echo the player's own clicks, so record changed slots here. */
+	private void recordSlots(Minecraft client) {
+		AbstractContainerMenu current = client.player.containerMenu;
+		RegistryAccess registry = client.getConnection().registryAccess();
+		if (current != menu) {
+			menu = current;
+			menuItems.clear();
+			current.slots.forEach(slot -> menuItems.add(slot.getItem().copy()));
+		}
+		for (int i = 0; i < Math.min(menuItems.size(), current.slots.size()); i++) {
+			ItemStack stack = current.slots.get(i).getItem();
+			if (!ItemStack.matches(stack, menuItems.get(i))) {
+				menuItems.set(i, stack.copy());
+				writePlay(new ClientboundContainerSetSlotPacket(current.containerId, current.getStateId(), i,
+						menuItems.get(i)), registry, PacketLog.PLAY);
+			}
+		}
+		if (!ItemStack.matches(current.getCarried(), carried)) {
+			carried = current.getCarried().copy();
+			writePlay(new ClientboundSetCursorItemPacket(carried), registry, PacketLog.PLAY);
+		}
 	}
 
 	/** Cracks and chips while a block is being mined. */

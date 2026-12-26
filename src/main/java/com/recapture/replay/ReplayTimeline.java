@@ -4,6 +4,7 @@ import com.recapture.storage.BodyState;
 import com.recapture.storage.CameraSample;
 import com.recapture.storage.PacketLog;
 import com.recapture.storage.PlayerSample;
+import com.recapture.storage.UiState;
 import com.recapture.storage.RecordingReader;
 
 import java.io.IOException;
@@ -24,6 +25,8 @@ public final class ReplayTimeline {
 
 	/** Camera type and pose, keyed by the time they changed. */
 	private final TreeMap<Long, BodyState> local = new TreeMap<>();
+
+	private final TreeMap<Long, UiState> screens = new TreeMap<>();
 
 	private ReplayTimeline(List<PlayerSample> movement, List<CameraSample> camera) {
 		this.movement = movement;
@@ -52,6 +55,8 @@ public final class ReplayTimeline {
 				for (PacketLog.Entry e = log.next(); e != null; e = log.next()) {
 					if (e.kind() == PacketLog.LOCAL && e.data().length >= 2) {
 						timeline.local.put(e.micros(), BodyState.fromBytes(e.data()));
+					} else if (e.kind() == PacketLog.UI && e.data().length >= 10) {
+						timeline.screens.put(e.micros(), UiState.fromBytes(e.data()));
 					}
 				}
 			}
@@ -79,6 +84,24 @@ public final class ReplayTimeline {
 				angle(a.headYaw(), b.headYaw(), t),
 				a.walkPosition() + (b.walkPosition() - a.walkPosition()) * t,
 				a.walkSpeed() + (b.walkSpeed() - a.walkSpeed()) * t);
+	}
+
+	/** The open screen, with the mouse moving smoothly while the screen stays the same. */
+	public UiState uiAt(long time) {
+		Map.Entry<Long, UiState> before = screens.floorEntry(time);
+		if (before == null) {
+			return new UiState(UiState.NONE, false, 0, 0);
+		}
+		UiState a = before.getValue();
+		Map.Entry<Long, UiState> after = screens.higherEntry(time);
+		if (after == null || after.getValue().screen() != a.screen()
+				|| after.getKey() - before.getKey() > MAX_GAP_MICROS) {
+			return a;
+		}
+		UiState b = after.getValue();
+		float t = (float) (time - before.getKey()) / (after.getKey() - before.getKey());
+		return new UiState(a.screen(), a.debug(), a.mouseX() + (b.mouseX() - a.mouseX()) * t,
+				a.mouseY() + (b.mouseY() - a.mouseY()) * t);
 	}
 
 	/** Like playerAt, but moving smoothly between ticks. */
