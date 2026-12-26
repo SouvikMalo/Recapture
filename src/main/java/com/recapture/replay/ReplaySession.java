@@ -4,8 +4,10 @@ import com.recapture.storage.CameraSample;
 import com.recapture.storage.PlayerSample;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 
@@ -122,6 +124,13 @@ public final class ReplaySession {
 			}
 		}
 		lastNanos = now;
+		if (world) {
+			// Third person also makes the game draw the player and hide the hand.
+			CameraType type = CameraType.values()[timeline.localAt(time)[0]];
+			if (client.options.getCameraType() != type) {
+				client.options.setCameraType(type);
+			}
+		}
 		return timeline.cameraAt(time);
 	}
 
@@ -138,6 +147,10 @@ public final class ReplaySession {
 				// The hand follows the player's rotation, not the camera's.
 				client.player.setYRot(s.yaw());
 				client.player.setXRot(s.pitch());
+				client.player.setYHeadRot(s.yaw());
+				client.player.setYBodyRot(s.yaw());
+				client.player.setPose(Pose.values()[timeline.localAt(time)[1]]);
+				animateLegs(client.player, s);
 			}
 			return true;
 		}
@@ -152,6 +165,18 @@ public final class ReplaySession {
 		client.player.setPos(s.x(), s.y(), s.z());
 		client.player.setDeltaMovement(Vec3.ZERO);
 		return true;
+	}
+
+	private PlayerSample lastBody;
+
+	/** Moving by setPos does not swing the legs, so drive the walk animation from the path. */
+	private void animateLegs(LocalPlayer player, PlayerSample now) {
+		double moved = lastBody == null ? 0 : Math.hypot(now.x() - lastBody.x(), now.z() - lastBody.z());
+		lastBody = now;
+		if (playing && moved > 0 && moved < 4) {
+			// Raised to make up for the game's own update towards standing still in the same tick.
+			player.walkAnimation.update((float) Math.min(moved / speed() * 4, 1) * 1.6f, 0.4f, 1);
+		}
 	}
 
 	public float fov() {

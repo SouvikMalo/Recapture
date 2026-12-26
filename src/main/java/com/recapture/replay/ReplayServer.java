@@ -83,7 +83,7 @@ public final class ReplayServer implements AutoCloseable {
 
 			boolean playing = false, snapshotDone = false;
 			long lastPeriodic = System.nanoTime();
-			PacketLog.Entry entry = log.next();
+			PacketLog.Entry entry = nextForGame(log);
 			while (!closed) {
 				boolean due = entry != null && (!snapshotDone || entry.micros() <= clock);
 				if (due) {
@@ -114,7 +114,7 @@ public final class ReplayServer implements AutoCloseable {
 							send(out, entry.data());
 						}
 					}
-					entry = log.next();
+					entry = nextForGame(log);
 				} else {
 					if (entry == null && playing && !snapshotDone) {
 						snapshotDone = true; // very short recording without a marker
@@ -137,6 +137,14 @@ public final class ReplayServer implements AutoCloseable {
 				System.getLogger("ReCapture").log(System.Logger.Level.WARNING, "Replay server stopped", e);
 			}
 		}
+	}
+
+	private static PacketLog.Entry nextForGame(PacketLog.Cursor log) throws IOException {
+		PacketLog.Entry entry = log.next();
+		while (entry != null && entry.kind() == PacketLog.LOCAL) {
+			entry = log.next();
+		}
+		return entry;
 	}
 
 	private int await() throws InterruptedException, IOException {

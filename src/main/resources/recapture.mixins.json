@@ -2,6 +2,6 @@
   "required": true,
   "package": "com.recapture.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["CameraMixin", "ConnectionMixin", "GameRendererMixin"],
+  "client": ["CameraMixin", "ConnectionMixin", "GameRendererMixin", "MultiPlayerGameModeAccessor", "MultiPlayerGameModeMixin"],
   "injectors": { "defaultRequire": 1 }
 }

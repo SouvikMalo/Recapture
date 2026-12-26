@@ -36,7 +36,7 @@ with `--release 21` and runs on Java 21. The devcontainer installs it for you.
        ./gradlew build
 
 The first build downloads Minecraft and takes several minutes. The mod is
-`build/libs/recapture-0.6.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
+`build/libs/recapture-0.7.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
 
 ## Test on Windows
 1. Install Fabric Loader 0.20.1 or newer for 1.21.11 with the installer from fabricmc.net.
@@ -107,7 +107,11 @@ the game. Forward only: play, pause and speed, no seeking. Esc leaves (via the g
 screen). Make new recordings with 0.5.0: older ones may disconnect on chat or open in the wrong
 dimension.
 
-## HUD and hand (0.6.0, not yet compiled or run)
+## HUD and hand (0.6.0, tested on the developer's PC)
 World playback shows the recorded hotbar, health, hunger, XP, held item, arm swings and chat.
 Controls moved to the top; H hides them. Needs recordings made with 0.6.0.
 Not yet: inventory and container screens, pause menu, mouse cursor, walking view bob.
+
+## Particles and third person (0.7.0, not yet compiled or run)
+Records your own block cracks, chips and break bursts, F5 camera type and body pose. In third
+person your character is drawn and the hand is hidden. Needs new recordings.

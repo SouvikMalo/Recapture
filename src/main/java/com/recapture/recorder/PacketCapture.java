@@ -16,6 +16,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.BundlePacket;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
@@ -47,6 +50,13 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.slf4j.LoggerFactory;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.BlockPos;
+import com.recapture.mixin.MultiPlayerGameModeAccessor;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -77,6 +87,9 @@ public final class PacketCapture {
 	private float health, saturation, experienceProgress;
 	private int food, experienceTotal, experienceLevel, selectedSlot, gameMode, swingTime;
 	private boolean swinging;
+	private BlockPos miningPos;
+	private int miningStage = -1;
+	private int cameraType = -1, pose = -1;
 
 	private PacketCapture() {
 	}
@@ -134,6 +147,10 @@ public final class PacketCapture {
 	synchronized void start(Minecraft client, Path recording, long nanos) {
 		startNanos = nanos;
 		skipped = 0;
+		miningPos = null;
+		miningStage = -1;
+		cameraType = -1;
+		pose = -1;
 		log = new PacketLog(recording);
 		try {
 			snapshot(client);
@@ -268,6 +285,53 @@ public final class PacketCapture {
 		}
 		swinging = self.swinging;
 		swingTime = self.swingTime;
+		recordMining(client, registry);
+	}
+
+	/** Cracks and chips while a block is being mined. */
+	private void recordMining(Minecraft client, RegistryAccess registry) {
+		int id = client.player.getId();
+		boolean mining = client.gameMode.isDestroying();
+		BlockPos pos = mining ? ((MultiPlayerGameModeAccessor) client.gameMode).recapture$destroyPos().immutable() : null;
+		int stage = mining ? client.gameMode.getDestroyStage() : -1;
+		if (miningPos != null && !miningPos.equals(pos)) {
+			writePlay(new ClientboundBlockDestructionPacket(id, miningPos, -1), registry, PacketLog.PLAY);
+		}
+		if (pos != null && (!pos.equals(miningPos) || stage != miningStage)) {
+			writePlay(new ClientboundBlockDestructionPacket(id, pos, stage), registry, PacketLog.PLAY);
+		}
+		miningPos = pos;
+		miningStage = stage;
+		if (pos != null && client.hitResult instanceof BlockHitResult hit && hit.getBlockPos().equals(pos)) {
+			BlockState state = client.level.getBlockState(pos);
+			Vec3 at = hit.getLocation();
+			if (!state.isAir()) {
+				writePlay(new ClientboundLevelParticlesPacket(new BlockParticleOption(ParticleTypes.BLOCK, state),
+						false, false, at.x, at.y, at.z, 0.15f, 0.15f, 0.15f, 0.05f, 2), registry, PacketLog.PLAY);
+			}
+		}
+	}
+
+	/** The break burst and sound for a block this player broke. */
+	public synchronized void blockBroken(Minecraft client, BlockPos pos, BlockState state) {
+		if (log != null && client.getConnection() != null && !state.isAir()) {
+			writePlay(new ClientboundLevelEventPacket(2001, pos.immutable(), Block.getId(state), false),
+					client.getConnection().registryAccess(), PacketLog.PLAY);
+		}
+	}
+
+	/** Once per frame: camera type (F5) and body pose, stored when they change. */
+	synchronized void local(Minecraft client) {
+		if (log == null || client.player == null) {
+			return;
+		}
+		int newCamera = client.options.getCameraType().ordinal();
+		int newPose = client.player.getPose().ordinal();
+		if (newCamera != cameraType || newPose != pose) {
+			cameraType = newCamera;
+			pose = newPose;
+			log.add((System.nanoTime() - startNanos) / 1_000L, PacketLog.LOCAL, new byte[] {(byte) newCamera, (byte) newPose});
+		}
 	}
 
 	synchronized boolean incomplete() {

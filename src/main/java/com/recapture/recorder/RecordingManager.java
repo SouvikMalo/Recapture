@@ -45,6 +45,7 @@ public final class RecordingManager {
 		if (writer == null) {
 			return;
 		}
+		PacketCapture.INSTANCE.local(Minecraft.getInstance());
 		long now = System.nanoTime();
 		if (now - lastFrameNanos < 8_000_000L) {
 			return; // cap at 125 per second

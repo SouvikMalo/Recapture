@@ -1,13 +1,17 @@
 package com.recapture.replay;
 
 import com.recapture.storage.CameraSample;
+import com.recapture.storage.PacketLog;
 import com.recapture.storage.PlayerSample;
 import com.recapture.storage.RecordingReader;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /** Recording data loaded into memory, looked up and interpolated by time. No Minecraft classes. */
 public final class ReplayTimeline {
@@ -16,6 +20,9 @@ public final class ReplayTimeline {
 
 	private final List<PlayerSample> movement;
 	private final List<CameraSample> camera;
+
+	/** Camera type and pose, keyed by the time they changed. */
+	private final TreeMap<Long, byte[]> local = new TreeMap<>();
 
 	private ReplayTimeline(List<PlayerSample> movement, List<CameraSample> camera) {
 		this.movement = movement;
@@ -38,7 +45,26 @@ public final class ReplayTimeline {
 						s.yaw(), s.pitch(), fov));
 			}
 		}
-		return new ReplayTimeline(movement, camera);
+		ReplayTimeline timeline = new ReplayTimeline(movement, camera);
+		if (Files.exists(recording.resolve("world").resolve("packets.bin"))) {
+			try (PacketLog.Cursor log = PacketLog.open(recording)) {
+				for (PacketLog.Entry e = log.next(); e != null; e = log.next()) {
+					if (e.kind() == PacketLog.LOCAL && e.data().length >= 2) {
+						timeline.local.put(e.micros(), e.data());
+					}
+				}
+			}
+		}
+		return timeline;
+	}
+
+	/** Returns {camera type, pose}; first person and standing for older recordings. */
+	public byte[] localAt(long time) {
+		Map.Entry<Long, byte[]> entry = local.floorEntry(time);
+		if (entry == null) {
+			entry = local.firstEntry();
+		}
+		return entry == null ? new byte[] {0, 0} : entry.getValue();
 	}
 
 	public long durationMicros() {
