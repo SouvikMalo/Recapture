@@ -23,11 +23,11 @@ import java.util.zip.ZipException;
  * skipped safely, so on overflow or disk error the log stops and reports itself incomplete.
  */
 public final class PacketLog {
-	public static final byte CONFIGURATION = 0, PLAY = 1, CHUNK = 2;
+	public static final byte CONFIGURATION = 0, PLAY = 1, CHUNK = 2, SNAPSHOT_END = 3;
 	private static final long MAX_BACKLOG_BYTES = 96L << 20;
 	private static final int MAX_PACKET_BYTES = 8 << 20;
 
-	private record Entry(long micros, byte kind, byte[] data) {
+	public record Entry(long micros, byte kind, byte[] data) {
 	}
 
 	public record Stats(long packets, long chunks, long bytes, boolean damaged) {
@@ -111,6 +111,40 @@ public final class PacketLog {
 		}
 	}
 
+	/** Reads entries one at a time. next() returns null at the end or at damaged data. */
+	public static final class Cursor implements AutoCloseable {
+		private final DataInputStream in;
+
+		private Cursor(DataInputStream in) {
+			this.in = in;
+		}
+
+		public Entry next() throws IOException {
+			try {
+				long micros = in.readLong();
+				byte kind = in.readByte();
+				int length = in.readInt();
+				if (length < 0 || length > MAX_PACKET_BYTES) {
+					return null;
+				}
+				byte[] data = in.readNBytes(length);
+				return data.length == length ? new Entry(micros, kind, data) : null;
+			} catch (EOFException | ZipException e) {
+				return null;
+			}
+		}
+
+		@Override
+		public void close() throws IOException {
+			in.close();
+		}
+	}
+
+	public static Cursor open(Path recording) throws IOException {
+		return new Cursor(new DataInputStream(
+				new InflaterInputStream(new BufferedInputStream(Files.newInputStream(path(recording))))));
+	}
+
 	/** Returns null for recordings made before world capture existed. */
 	public static Stats read(Path recording) throws IOException {
 		Path file = path(recording);
@@ -134,6 +168,9 @@ public final class PacketLog {
 					break;
 				}
 				in.skipNBytes(length);
+				if (kind == SNAPSHOT_END) {
+					continue;
+				}
 				packets++;
 				bytes += length;
 				if (kind == CHUNK) {

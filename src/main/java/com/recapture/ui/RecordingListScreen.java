@@ -19,6 +19,9 @@ public final class RecordingListScreen extends Screen {
 	private final Screen parent; // non-null when opened from the title screen
 	private String details = "";
 	private boolean empty;
+	private Consumer<String> onPlay;
+	private Button playButton;
+	private String selected;
 
 	public RecordingListScreen(Path root, Consumer<String> onPick) {
 		super(Component.literal("ReCapture recordings"));
@@ -28,11 +31,12 @@ public final class RecordingListScreen extends Screen {
 	}
 
 	/** Title screen version: shows recording details, since there is no world to replay in. */
-	public RecordingListScreen(Path root, Screen parent) {
+	public RecordingListScreen(Path root, Screen parent, Consumer<String> onPlay) {
 		super(Component.literal("ReCapture recordings"));
 		this.root = root;
 		this.onPick = null;
 		this.parent = parent;
+		this.onPlay = onPlay;
 	}
 
 	@Override
@@ -58,12 +62,17 @@ public final class RecordingListScreen extends Screen {
 		}
 		if (parent != null) {
 			addRenderableWidget(Button.builder(Component.literal("Back"), b -> onClose())
-					.bounds(width / 2 - 50, height - 26, 100, 20).build());
+					.bounds(width / 2 - 104, height - 26, 100, 20).build());
+			playButton = addRenderableWidget(Button.builder(Component.literal("Play"), b -> onPlay.accept(selected))
+					.bounds(width / 2 + 4, height - 26, 100, 20).build());
+			playButton.active = selected != null;
 		}
 	}
 
 	private void showDetails(String name) {
 		details = "Reading...";
+		selected = name;
+		playButton.active = true;
 		CompletableFuture.supplyAsync(() -> {
 			try {
 				return RecordingInfo.describe(root.resolve(name));

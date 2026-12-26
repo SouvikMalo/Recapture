@@ -19,8 +19,15 @@ public final class ReplayScreen extends Screen {
 	private boolean hidden;
 	private String warning = "";
 
+	private final Runnable quit; // non-null for world playback
+
 	public ReplayScreen() {
+		this(null);
+	}
+
+	public ReplayScreen(Runnable quit) {
 		super(Component.literal("ReCapture replay"));
+		this.quit = quit;
 	}
 
 	@Override
@@ -31,6 +38,7 @@ public final class ReplayScreen extends Screen {
 		speed = addRenderableWidget(Button.builder(Component.empty(), b -> session().cycleSpeed())
 				.bounds(62, y, 40, 20).build());
 		timeline = addRenderableWidget(new Timeline(106, y, width - 114));
+		timeline.active = quit == null; // no seeking in world playback yet
 		hidden = false;
 	}
 
@@ -42,7 +50,9 @@ public final class ReplayScreen extends Screen {
 	public void tick() {
 		ReplaySession session = session();
 		if (session == null) {
-			onClose();
+			if (quit == null) {
+				onClose();
+			}
 			return;
 		}
 		warning = session.tick(minecraft) ? ""
@@ -94,7 +104,18 @@ public final class ReplayScreen extends Screen {
 
 	@Override
 	public void removed() {
-		ReplaySession.stop(minecraft);
+		if (quit == null) {
+			ReplaySession.stop(minecraft);
+		}
+	}
+
+	@Override
+	public void onClose() {
+		if (quit == null) {
+			super.onClose();
+		} else {
+			quit.run();
+		}
 	}
 
 	@Override

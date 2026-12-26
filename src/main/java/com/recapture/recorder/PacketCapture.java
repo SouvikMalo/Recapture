@@ -20,6 +20,7 @@ import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
@@ -49,6 +50,7 @@ public final class PacketCapture {
 	private final List<Packet<?>> configuration = new ArrayList<>();
 	private final List<Packet<?>> playerInfo = new ArrayList<>();
 	private Packet<?> login;
+	private Packet<?> respawn; // the latest one: the login dimension may be out of date
 	private boolean inPlay;
 
 	private PacketLog log;
@@ -69,14 +71,19 @@ public final class PacketCapture {
 			return;
 		}
 		String type = packet.getClass().getSimpleName();
-		if (type.contains("Cookie") || type.contains("Transfer")) {
-			return; // may carry server session secrets
+		// Secrets, connection upkeep, and signed chat, which a replayed connection would reject.
+		for (String unwanted : new String[] {"Cookie", "Transfer", "KeepAlive", "Ping", "Disconnect",
+				"ResourcePack", "StartConfiguration", "PlayerChat", "DeleteChat"}) {
+			if (type.contains(unwanted)) {
+				return;
+			}
 		}
 		if (listener instanceof ClientConfigurationPacketListener) {
 			if (inPlay || configuration.size() > 2000) { // a new server or reconfiguration
 				configuration.clear();
 				playerInfo.clear();
 				login = null;
+				respawn = null;
 				inPlay = false;
 			}
 			configuration.add(packet);
@@ -85,6 +92,9 @@ public final class PacketCapture {
 			inPlay = true;
 			if (packet instanceof ClientboundLoginPacket) {
 				login = packet;
+				respawn = null;
+			} else if (packet instanceof ClientboundRespawnPacket) {
+				respawn = packet;
 			} else if (packet instanceof ClientboundPlayerInfoUpdatePacket info
 					&& info.actions().contains(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER)
 					&& playerInfo.size() < 2000) {
@@ -102,6 +112,7 @@ public final class PacketCapture {
 		log = new PacketLog(recording);
 		try {
 			snapshot(client);
+			log.add((System.nanoTime() - startNanos) / 1_000L, PacketLog.SNAPSHOT_END, new byte[0]);
 		} catch (RuntimeException e) {
 			skipped++;
 			LoggerFactory.getLogger("ReCapture").error("World snapshot failed", e);
@@ -115,6 +126,9 @@ public final class PacketCapture {
 		configuration.forEach(this::writeConfiguration);
 		if (login != null) {
 			writePlay(login, registry, PacketLog.PLAY);
+		}
+		if (respawn != null) {
+			writePlay(respawn, registry, PacketLog.PLAY);
 		}
 		playerInfo.forEach(p -> writePlay(p, registry, PacketLog.PLAY));
 

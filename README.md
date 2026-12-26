@@ -8,7 +8,8 @@ Data-based gameplay recorder for Minecraft Java 1.21.11 (Fabric, client-side).
 - Phase 1 game code: built and ran on the developer's PC.
 - Phase 2 replay: tested on the developer's PC.
 - **0.3.0 (title button, automatic spectator): tested on the developer's PC.
-- **0.4.0 (world capture): not yet compiled or run.**
+- **0.4.0 (world capture): tested on the developer's PC.
+- **0.5.0 (world playback): not yet compiled or run.**
 
 ## Replay
 Open the world you recorded in and press **F10** or run `/recapture replay`. No cheats needed:
@@ -35,7 +36,7 @@ with `--release 21` and runs on Java 21. The devcontainer installs it for you.
        ./gradlew build
 
 The first build downloads Minecraft and takes several minutes. The mod is
-`build/libs/recapture-0.4.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
+`build/libs/recapture-0.5.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
 
 ## Test on Windows
 1. Install Fabric Loader 0.20.1 or newer for 1.21.11 with the installer from fabricmc.net.
@@ -97,6 +98,11 @@ Format 1 recordings still replay, at 20 samples per second.
 
 ## World capture (0.4.0)
 `world/packets.bin` holds the server packets your client received, plus a snapshot of loaded
-chunks and entities taken when recording starts. It is **not played back yet**, so it is untested
-as a source for replay. Initial weather, scoreboards, boss bars and inventory are not in the
+chunks and entities taken when recording starts.  Initial weather, scoreboards, boss bars and inventory are not in the
 snapshot. Recordings include chat and player names: think before sharing them.
+
+## World playback (0.5.0, experimental)
+Title screen > ReCapture > pick > Play. A server bound to 127.0.0.1 feeds the recorded packets to
+the game. Forward only: play, pause and speed, no seeking. Esc leaves (via the game's disconnect
+screen). Make new recordings with 0.5.0: older ones may disconnect on chat or open in the wrong
+dimension.

@@ -24,6 +24,7 @@ public final class ReplaySession {
 	private final CameraType startCameraType;
 	private final GameType startGameType;
 	private int waitingTicks;
+	private boolean world; // playing a recorded world rather than the loaded save
 	private long time;
 	private long lastNanos = System.nanoTime();
 	private int speed = 2;
@@ -56,6 +57,13 @@ public final class ReplaySession {
 		// Done directly on our own integrated server, so no cheats or commands are needed.
 		onServerPlayer(client, player -> player.setGameMode(GameType.SPECTATOR));
 		return null;
+	}
+
+	/** For a world rebuilt from packets: forward playback only. */
+	static void startWorld(Minecraft client, ReplayTimeline timeline) {
+		stop(client);
+		active = new ReplaySession(client, timeline);
+		active.world = true;
 	}
 
 	public static void stop(Minecraft client) {
@@ -104,7 +112,7 @@ public final class ReplaySession {
 		long now = System.nanoTime();
 		// The clock waits until the server has switched us to spectator.
 		Minecraft client = Minecraft.getInstance();
-		if (playing && client.player != null && client.player.isSpectator()) {
+		if (playing && client.player != null && (world || client.player.isSpectator())) {
 			long step = Math.min((now - lastNanos) / 1_000L, 1_000_000L);
 			time += (long) (step * SPEEDS[speed]);
 			if (time >= timeline.durationMicros()) {
@@ -122,6 +130,13 @@ public final class ReplaySession {
 	 */
 	public boolean tick(Minecraft client) {
 		PlayerSample s = timeline.playerAt(time);
+		if (world) {
+			if (client.player != null && client.level != null && s.dimension().equals(dimension(client))) {
+				client.player.setPos(s.x(), s.y(), s.z());
+				client.player.setDeltaMovement(Vec3.ZERO);
+			}
+			return true;
+		}
 		if (client.player != null && !client.player.isSpectator() && ++waitingTicks < 100) {
 			return true; // still switching game mode
 		}
@@ -156,14 +171,16 @@ public final class ReplaySession {
 	}
 
 	public void togglePlay() {
-		if (!playing && time >= duration()) {
+		if (!world && !playing && time >= duration()) {
 			time = 0;
 		}
 		playing = !playing;
 	}
 
 	public void seek(long micros) {
-		time = Math.max(0, Math.min(micros, duration()));
+		if (!world) { // packets cannot be run backwards or skipped yet
+			time = Math.max(0, Math.min(micros, duration()));
+		}
 	}
 
 	/** One 60 FPS frame forwards or backwards. */

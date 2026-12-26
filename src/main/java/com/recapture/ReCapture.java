@@ -6,6 +6,7 @@ import com.recapture.recorder.RecordingManager;
 import com.recapture.ui.RecordingInfo;
 import com.recapture.ui.RecordingListScreen;
 import com.recapture.replay.ReplaySession;
+import com.recapture.replay.WorldPlayback;
 import com.recapture.ui.ReplayLauncher;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
@@ -46,6 +47,7 @@ public final class ReCapture implements ClientModInitializer {
 				saved -> info.showInfo(saved.getFileName().toString()));
 
 		recorderInstance = recorder;
+		WorldPlayback playback = new WorldPlayback();
 		ReplayLauncher replay = new ReplayLauncher(root, recorder);
 
 		// Rebindable in Options > Controls > Key Binds. Minecraft saves the choice.
@@ -65,6 +67,7 @@ public final class ReCapture implements ClientModInitializer {
 			}
 			recorder.tick(client);
 			replay.tick(client);
+			playback.tick(client);
 		});
 		// DISCONNECT may fire on the network thread, so hop to the client thread.
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> recorder.stop(client)));
@@ -77,7 +80,8 @@ public final class ReCapture implements ClientModInitializer {
 		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
 			if (screen instanceof TitleScreen) {
 				Screens.getButtons(screen).add(Button.builder(Component.literal("ReCapture"),
-						b -> client.setScreen(new RecordingListScreen(root, screen)))
+						b -> client.setScreen(new RecordingListScreen(root, screen,
+								name -> playback.play(root.resolve(name), screen))))
 						.bounds(Math.max(2, width / 2 - 168), height / 4 + 48, 64, 20).build());
 			}
 		});

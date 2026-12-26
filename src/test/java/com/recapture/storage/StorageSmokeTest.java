@@ -1,8 +1,13 @@
 package com.recapture.storage;
 
+import com.recapture.replay.ReplayServer;
 import com.recapture.replay.ReplayTimeline;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -72,7 +77,46 @@ public final class StorageSmokeTest {
 		}
 		check(PacketLog.read(dir).damaged(), "packet log truncation");
 
+		testServer(root.resolve("server.rcr"));
+
 		System.out.println("Storage test passed (recovered " + read.size() + "/250 after truncation)");
+	}
+
+	/** Plays the client's part of the protocol against ReplayServer. */
+	private static void testServer(Path dir) throws Exception {
+		PacketLog log = new PacketLog(dir);
+		log.add(0, PacketLog.CONFIGURATION, new byte[] {10});
+		log.add(1, PacketLog.PLAY, new byte[] {20});
+		log.add(2, PacketLog.SNAPSHOT_END, new byte[0]);
+		log.add(5_000_000, PacketLog.PLAY, new byte[] {30});
+		log.close();
+		log.awaitClose(10_000);
+		try (ReplayServer server = new ReplayServer(dir, new byte[] {2}, List.of(new byte[] {99}), List.of());
+				Socket socket = new Socket("127.0.0.1", server.port())) {
+			socket.setSoTimeout(3000);
+			InputStream in = socket.getInputStream();
+			OutputStream out = socket.getOutputStream();
+			out.write(new byte[] {1, 0, 1, 0});
+			check(frame(in) == 2, "login");
+			out.write(new byte[] {1, 3});
+			check(frame(in) == 10, "configuration");
+			out.write(new byte[] {1, 3});
+			check(frame(in) == 20 && frame(in) == 99, "snapshot then extras");
+			socket.setSoTimeout(200);
+			try {
+				in.read();
+				check(false, "sent a packet before its time");
+			} catch (SocketTimeoutException expected) {
+				server.setClock(6_000_000);
+			}
+			socket.setSoTimeout(3000);
+			check(frame(in) == 30, "timed packet");
+		}
+	}
+
+	private static int frame(InputStream in) throws IOException {
+		check(in.read() == 1, "frame length");
+		return in.read();
 	}
 
 	private static void check(boolean ok, String message) {
