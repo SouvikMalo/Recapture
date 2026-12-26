@@ -51,7 +51,7 @@ public final class RecordingInfo {
 		});
 	}
 
-	private static String describe(String name, RecordingReader.Summary s) {
+	static String describe(String name, RecordingReader.Summary s) {
 		StringBuilder text = new StringBuilder(name);
 		text.append(String.format(Locale.ROOT, "%nStatus: %s%s", s.metadata().status,
 				s.damaged() ? " (damaged tail, partial data)" : ""));

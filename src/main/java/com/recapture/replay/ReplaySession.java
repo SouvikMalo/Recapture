@@ -4,8 +4,13 @@ import com.recapture.storage.CameraSample;
 import com.recapture.storage.PlayerSample;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.UUID;
+import java.util.function.Consumer;
 
 /** The one active replay. Client thread only. */
 public final class ReplaySession {
@@ -17,6 +22,8 @@ public final class ReplaySession {
 	private final Vec3 startPosition;
 	private final boolean startHideGui;
 	private final CameraType startCameraType;
+	private final GameType startGameType;
+	private int waitingTicks;
 	private long time;
 	private long lastNanos = System.nanoTime();
 	private int speed = 2;
@@ -28,6 +35,7 @@ public final class ReplaySession {
 		this.startPosition = client.player.position();
 		this.startHideGui = client.options.hideGui;
 		this.startCameraType = client.options.getCameraType();
+		this.startGameType = client.gameMode.getPlayerMode();
 		client.options.hideGui = true;
 		client.options.setCameraType(CameraType.FIRST_PERSON);
 	}
@@ -40,14 +48,13 @@ public final class ReplaySession {
 		if (!client.hasSingleplayerServer()) {
 			return "Replay works only in singleplayer for now";
 		}
-		if (!client.player.isSpectator()) {
-			return "Type /gamemode spectator first (cheats must be allowed)";
-		}
 		if (!timeline.playerAt(0).dimension().equals(dimension(client))) {
 			return "Go to " + timeline.playerAt(0).dimension() + " first";
 		}
 		stop(client);
 		active = new ReplaySession(client, timeline);
+		// Done directly on our own integrated server, so no cheats or commands are needed.
+		onServerPlayer(client, player -> player.setGameMode(GameType.SPECTATOR));
 		return null;
 	}
 
@@ -59,11 +66,29 @@ public final class ReplaySession {
 		active = null;
 		client.options.hideGui = session.startHideGui;
 		client.options.setCameraType(session.startCameraType);
-		LocalPlayer player = client.player;
-		if (player != null && client.level != null && session.startDimension.equals(dimension(client))) {
-			player.setPos(session.startPosition.x, session.startPosition.y, session.startPosition.z);
-			player.setDeltaMovement(Vec3.ZERO);
+		boolean sameDimension = client.level != null && session.startDimension.equals(dimension(client));
+		Vec3 back = session.startPosition;
+		// Move first, then restore the game mode, so survival never begins at the replay position.
+		onServerPlayer(client, player -> {
+			if (sameDimension) {
+				player.teleportTo(back.x, back.y, back.z);
+			}
+			player.setGameMode(session.startGameType);
+		});
+	}
+
+	private static void onServerPlayer(Minecraft client, Consumer<ServerPlayer> action) {
+		IntegratedServer server = client.getSingleplayerServer();
+		if (server == null || client.player == null) {
+			return;
 		}
+		UUID id = client.player.getUUID();
+		server.execute(() -> {
+			ServerPlayer player = server.getPlayerList().getPlayer(id);
+			if (player != null) {
+				action.accept(player);
+			}
+		});
 	}
 
 	public static ReplaySession active() {
@@ -77,7 +102,9 @@ public final class ReplaySession {
 	/** Advances the clock by real time and returns the camera for this frame. */
 	public CameraSample frame() {
 		long now = System.nanoTime();
-		if (playing) {
+		// The clock waits until the server has switched us to spectator.
+		Minecraft client = Minecraft.getInstance();
+		if (playing && client.player != null && client.player.isSpectator()) {
 			long step = Math.min((now - lastNanos) / 1_000L, 1_000_000L);
 			time += (long) (step * SPEEDS[speed]);
 			if (time >= timeline.durationMicros()) {
@@ -95,6 +122,9 @@ public final class ReplaySession {
 	 */
 	public boolean tick(Minecraft client) {
 		PlayerSample s = timeline.playerAt(time);
+		if (client.player != null && !client.player.isSpectator() && ++waitingTicks < 100) {
+			return true; // still switching game mode
+		}
 		if (client.player == null || client.level == null || !client.player.isSpectator()
 				|| !s.dimension().equals(dimension(client))) {
 			playing = false;

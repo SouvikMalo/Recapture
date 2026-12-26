@@ -9,18 +9,30 @@ import net.minecraft.network.chat.Component;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 /** The newest recordings, one button each. */
 public final class RecordingListScreen extends Screen {
 	private final Path root;
 	private final Consumer<String> onPick;
+	private final Screen parent; // non-null when opened from the title screen
+	private String details = "";
 	private boolean empty;
 
 	public RecordingListScreen(Path root, Consumer<String> onPick) {
 		super(Component.literal("ReCapture recordings"));
 		this.root = root;
 		this.onPick = onPick;
+		this.parent = null;
+	}
+
+	/** Title screen version: shows recording details, since there is no world to replay in. */
+	public RecordingListScreen(Path root, Screen parent) {
+		super(Component.literal("ReCapture recordings"));
+		this.root = root;
+		this.onPick = null;
+		this.parent = parent;
 	}
 
 	@Override
@@ -32,20 +44,51 @@ public final class RecordingListScreen extends Screen {
 			names = List.of();
 		}
 		empty = names.isEmpty();
-		int shown = Math.min(names.size(), Math.max(1, (height - 50) / 22));
+		int shown = Math.min(names.size(), Math.max(1, (height - (parent == null ? 50 : 150)) / 22));
 		for (int i = 0; i < shown; i++) {
 			String name = names.get(i);
 			addRenderableWidget(Button.builder(Component.literal(name), b -> {
-				onClose();
-				onPick.accept(name);
+				if (parent == null) {
+					onClose();
+					onPick.accept(name);
+				} else {
+					showDetails(name);
+				}
 			}).bounds(width / 2 - 130, 32 + i * 22, 260, 20).build());
 		}
+		if (parent != null) {
+			addRenderableWidget(Button.builder(Component.literal("Back"), b -> onClose())
+					.bounds(width / 2 - 50, height - 26, 100, 20).build());
+		}
+	}
+
+	private void showDetails(String name) {
+		details = "Reading...";
+		CompletableFuture.supplyAsync(() -> {
+			try {
+				return RecordingInfo.describe(name, RecordingReader.summarize(root.resolve(name)));
+			} catch (IOException e) {
+				return "Could not read: " + e.getMessage();
+			}
+		}).thenAccept(text -> minecraft.execute(() -> details = text));
+	}
+
+	@Override
+	public void onClose() {
+		minecraft.setScreen(parent);
 	}
 
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
 		super.render(graphics, mouseX, mouseY, delta);
 		graphics.drawCenteredString(font, empty ? "No recordings yet" : "Choose a recording", width / 2, 16, 0xFFFFFFFF);
+		if (parent != null) {
+			int y = height - 108;
+			for (String line : details.split("\n")) {
+				graphics.drawCenteredString(font, line, width / 2, y, 0xFFCCCCCC);
+				y += 11;
+			}
+		}
 	}
 
 	@Override

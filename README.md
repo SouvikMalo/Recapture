@@ -6,11 +6,14 @@ Data-based gameplay recorder for Minecraft Java 1.21.11 (Fabric, client-side).
 ## Verification status
 - Storage and timeline: compiled and tested without Minecraft.
 - Phase 1 game code: built and ran on the developer's PC.
-- **Phase 2 game code (mixins, screens): not yet compiled or run.**
+- Phase 2 replay: tested on the developer's PC.
+- **0.3.0 (title button, automatic spectator): not yet compiled or run.**
 
 ## Replay
-Open the world you recorded in, allow cheats, `/gamemode spectator`, then press **F10** or run
-`/recapture replay`. Space play/pause, Left/Right seek 5 s, Up/Down speed (0.25x to 4x),
+Open the world you recorded in and press **F10** or run `/recapture replay`. No cheats needed:
+ReCapture switches you to spectator and restores your game mode afterwards. If the game crashes during
+replay you may be left in spectator, so test on a backed-up world. The title screen has a ReCapture
+button that lists recordings and shows their details. Space play/pause, Left/Right seek 5 s, Up/Down speed (0.25x to 4x),
 `,` `.` frame step, H hide controls, Esc exit. Your character is moved along the path so chunks
 load, and is returned afterwards. The world is shown as it is now. Player model, hand, HUD and
 entities are not replayed. Changing dimension pauses the replay.
@@ -31,7 +34,7 @@ with `--release 21` and runs on Java 21. The devcontainer installs it for you.
        ./gradlew build
 
 The first build downloads Minecraft and takes several minutes. The mod is
-`build/libs/recapture-0.2.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
+`build/libs/recapture-0.3.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
 
 ## Test on Windows
 1. Install Fabric Loader 0.20.1 or newer for 1.21.11 with the installer from fabricmc.net.

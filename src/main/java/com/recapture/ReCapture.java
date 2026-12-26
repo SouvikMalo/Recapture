@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.recapture.recorder.RecordingManager;
 import com.recapture.ui.RecordingInfo;
+import com.recapture.ui.RecordingListScreen;
+import com.recapture.replay.ReplaySession;
 import com.recapture.ui.ReplayLauncher;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
@@ -13,6 +15,11 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.Component;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -61,7 +68,19 @@ public final class ReCapture implements ClientModInitializer {
 		});
 		// DISCONNECT may fire on the network thread, so hop to the client thread.
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> recorder.stop(client)));
-		ClientLifecycleEvents.CLIENT_STOPPING.register(recorder::shutdown);
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+			ReplaySession.stop(client);
+			recorder.shutdown(client);
+		});
+
+		// Title screen button, left of the main button column.
+		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+			if (screen instanceof TitleScreen) {
+				Screens.getButtons(screen).add(Button.builder(Component.literal("ReCapture"),
+						b -> client.setScreen(new RecordingListScreen(root, screen)))
+						.bounds(Math.max(2, width / 2 - 168), height / 4 + 48, 64, 20).build());
+			}
+		});
 
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "status"), (graphics, delta) -> {
 			if (recorder.isRecording()) {
