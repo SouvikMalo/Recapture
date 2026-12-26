@@ -17,4 +17,6 @@ public final class RecordingMetadata {
 	public long durationMicros;
 	public long samplesWritten;
 	public long samplesDropped;
+	public long worldPacketsSkipped;
+	public boolean worldIncomplete;
 }

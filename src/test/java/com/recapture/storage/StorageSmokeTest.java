@@ -59,6 +59,19 @@ public final class StorageSmokeTest {
 		read.clear();
 		check(RecordingReader.readSamples(dir, read::add), "truncation not detected");
 		check(!read.isEmpty() && read.size() < 250 && read.equals(written.subList(0, read.size())), "recovery");
+		PacketLog log = new PacketLog(dir);
+		for (int i = 0; i < 50; i++) {
+			log.add(i, i < 20 ? PacketLog.CHUNK : PacketLog.PLAY, new byte[1000]);
+		}
+		log.close();
+		log.awaitClose(10_000);
+		PacketLog.Stats stats = PacketLog.read(dir);
+		check(stats.packets() == 50 && stats.chunks() == 20 && !stats.damaged() && !log.incomplete(), "packet log");
+		try (RandomAccessFile file = new RandomAccessFile(PacketLog.path(dir).toFile(), "rw")) {
+			file.setLength(file.length() - 8);
+		}
+		check(PacketLog.read(dir).damaged(), "packet log truncation");
+
 		System.out.println("Storage test passed (recovered " + read.size() + "/250 after truncation)");
 	}
 

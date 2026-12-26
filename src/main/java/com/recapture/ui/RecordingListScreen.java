@@ -66,7 +66,7 @@ public final class RecordingListScreen extends Screen {
 		details = "Reading...";
 		CompletableFuture.supplyAsync(() -> {
 			try {
-				return RecordingInfo.describe(name, RecordingReader.summarize(root.resolve(name)));
+				return RecordingInfo.describe(root.resolve(name));
 			} catch (IOException e) {
 				return "Could not read: " + e.getMessage();
 			}

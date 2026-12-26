@@ -7,7 +7,8 @@ Data-based gameplay recorder for Minecraft Java 1.21.11 (Fabric, client-side).
 - Storage and timeline: compiled and tested without Minecraft.
 - Phase 1 game code: built and ran on the developer's PC.
 - Phase 2 replay: tested on the developer's PC.
-- **0.3.0 (title button, automatic spectator): not yet compiled or run.**
+- **0.3.0 (title button, automatic spectator): tested on the developer's PC.
+- **0.4.0 (world capture): not yet compiled or run.**
 
 ## Replay
 Open the world you recorded in and press **F10** or run `/recapture replay`. No cheats needed:
@@ -34,7 +35,7 @@ with `--release 21` and runs on Java 21. The devcontainer installs it for you.
        ./gradlew build
 
 The first build downloads Minecraft and takes several minutes. The mod is
-`build/libs/recapture-0.3.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
+`build/libs/recapture-0.4.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
 
 ## Test on Windows
 1. Install Fabric Loader 0.20.1 or newer for 1.21.11 with the installer from fabricmc.net.
@@ -93,3 +94,9 @@ play/pause, seek, speed, frame step.
 
 Format 2 adds `camera/frames.bin` (same chunks; `long micros, double x,y,z, float yaw,pitch,fov`).
 Format 1 recordings still replay, at 20 samples per second.
+
+## World capture (0.4.0)
+`world/packets.bin` holds the server packets your client received, plus a snapshot of loaded
+chunks and entities taken when recording starts. It is **not played back yet**, so it is untested
+as a source for replay. Initial weather, scoreboards, boss bars and inventory are not in the
+snapshot. Recordings include chat and player names: think before sharing them.

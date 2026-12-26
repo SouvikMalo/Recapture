@@ -1,6 +1,7 @@
 package com.recapture.recorder;
 
 import com.recapture.storage.CameraSample;
+import com.recapture.storage.PacketLog;
 import com.recapture.storage.RecordingMetadata;
 import com.recapture.storage.RecordingWriter;
 import net.fabricmc.loader.api.FabricLoader;
@@ -26,6 +27,8 @@ public final class RecordingManager {
 	private RecordingWriter lastWriter;
 	private long startNanos;
 	private long lastFrameNanos;
+	private RecordingMetadata current;
+	private PacketLog lastWorldLog;
 	private boolean warned;
 
 	public RecordingManager(Path root, Consumer<Path> onSaved) {
@@ -87,6 +90,8 @@ public final class RecordingManager {
 		created[0] = new RecordingWriter(directory, metadata,
 				error -> client.execute(() -> closed(client, created[0], directory, error)));
 		writer = created[0];
+		current = metadata;
+		PacketCapture.INSTANCE.start(client, directory, startNanos);
 		message(client, "Recording started: " + directory.getFileName());
 	}
 
@@ -94,7 +99,10 @@ public final class RecordingManager {
 		if (writer == null) {
 			return;
 		}
-		writer.close();
+		current.worldPacketsSkipped = PacketCapture.INSTANCE.skipped();
+		current.worldIncomplete = PacketCapture.INSTANCE.incomplete();
+		lastWorldLog = PacketCapture.INSTANCE.stop();
+		writer.close(); // after the fields above, so the writer thread sees them
 		lastWriter = writer;
 		writer = null;
 		message(client, "Recording stopped, saving...");
@@ -117,6 +125,9 @@ public final class RecordingManager {
 		if (lastWriter != null) {
 			lastWriter.awaitClose(5000);
 		}
+		if (lastWorldLog != null) {
+			lastWorldLog.awaitClose(10_000);
+		}
 	}
 
 	private void closed(Minecraft client, RecordingWriter finished, Path directory, IOException error) {
@@ -124,6 +135,7 @@ public final class RecordingManager {
 			LOGGER.error("Recording failed: {}", directory, error);
 			if (writer == finished) {
 				writer = null; // e.g. disk full while still recording
+				PacketCapture.INSTANCE.stop();
 			}
 			message(client, "Recording FAILED: " + error.getMessage());
 			return;

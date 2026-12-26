@@ -1,5 +1,6 @@
 package com.recapture.ui;
 
+import com.recapture.storage.PacketLog;
 import com.recapture.storage.RecordingReader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -44,15 +45,16 @@ public final class RecordingInfo {
 				if (target == null || !names.contains(target)) {
 					return "Recording not found";
 				}
-				return describe(target, RecordingReader.summarize(root.resolve(target)));
+				return describe(root.resolve(target));
 			} catch (IOException e) {
 				throw new UncheckedIOException(e);
 			}
 		});
 	}
 
-	static String describe(String name, RecordingReader.Summary s) {
-		StringBuilder text = new StringBuilder(name);
+	static String describe(Path recording) throws IOException {
+		RecordingReader.Summary s = RecordingReader.summarize(recording);
+		StringBuilder text = new StringBuilder(recording.getFileName().toString());
 		text.append(String.format(Locale.ROOT, "%nStatus: %s%s", s.metadata().status,
 				s.damaged() ? " (damaged tail, partial data)" : ""));
 		text.append(String.format(Locale.ROOT, "%nDuration: %.1f s, samples: %d, dropped: %d",
@@ -63,6 +65,14 @@ public final class RecordingInfo {
 			text.append(String.format(Locale.ROOT, "%nStart: %.2f %.2f %.2f%nEnd: %.2f %.2f %.2f, yaw %.1f, pitch %.1f",
 					s.first().x(), s.first().y(), s.first().z(),
 					s.last().x(), s.last().y(), s.last().z(), s.last().yaw(), s.last().pitch()));
+		}
+		PacketLog.Stats world = PacketLog.read(recording);
+		if (world == null) {
+			text.append("%nWorld: not recorded (older version)".formatted());
+		} else {
+			text.append(String.format(Locale.ROOT, "%nWorld: %d chunks, %d packets, %.1f MB, skipped %d%s",
+					world.chunks(), world.packets(), world.bytes() / 1048576.0, s.metadata().worldPacketsSkipped,
+					world.damaged() || s.metadata().worldIncomplete ? " (INCOMPLETE)" : ""));
 		}
 		return text.toString().replace("\r", "");
 	}
