@@ -1,0 +1,80 @@
+package com.recapture;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.recapture.recorder.RecordingManager;
+import com.recapture.ui.RecordingInfo;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import org.lwjgl.glfw.GLFW;
+
+import java.nio.file.Path;
+
+public final class ReCapture implements ClientModInitializer {
+	public static final String MOD_ID = "recapture";
+
+	@Override
+	public void onInitializeClient() {
+		Path root = FabricLoader.getInstance().getGameDir().resolve("recordings");
+		RecordingInfo info = new RecordingInfo(root);
+		RecordingManager recorder = new RecordingManager(root,
+				saved -> info.showInfo(saved.getFileName().toString()));
+
+		// Rebindable in Options > Controls > Key Binds. Minecraft saves the choice.
+		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
+		KeyMapping toggle = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+				"key.recapture.toggle_recording", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F9, category));
+
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			while (toggle.consumeClick()) {
+				recorder.toggle(client);
+			}
+			recorder.tick(client);
+		});
+		// DISCONNECT may fire on the network thread, so hop to the client thread.
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> recorder.stop(client)));
+		ClientLifecycleEvents.CLIENT_STOPPING.register(recorder::shutdown);
+
+		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "status"), (graphics, delta) -> {
+			if (recorder.isRecording()) {
+				long s = recorder.elapsedSeconds();
+				String text = String.format("● REC %02d:%02d", s / 60, s % 60);
+				graphics.drawString(Minecraft.getInstance().font, text, 4, 4, 0xFFFF5555);
+			}
+		});
+
+		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> dispatcher.register(
+				ClientCommandManager.literal(MOD_ID)
+						.then(ClientCommandManager.literal("start").executes(c -> {
+							recorder.start(c.getSource().getClient());
+							return 1;
+						}))
+						.then(ClientCommandManager.literal("stop").executes(c -> {
+							recorder.stop(c.getSource().getClient());
+							return 1;
+						}))
+						.then(ClientCommandManager.literal("list").executes(c -> {
+							info.showList();
+							return 1;
+						}))
+						.then(ClientCommandManager.literal("info")
+								.executes(c -> {
+									info.showInfo(null);
+									return 1;
+								})
+								.then(ClientCommandManager.argument("name", StringArgumentType.word()).executes(c -> {
+									info.showInfo(StringArgumentType.getString(c, "name"));
+									return 1;
+								})))));
+	}
+}

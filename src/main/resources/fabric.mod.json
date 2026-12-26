@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "recapture",
+  "version": "${version}",
+  "name": "ReCapture",
+  "description": "Data-based gameplay recorder. Milestone 1: player movement and camera.",
+  "environment": "client",
+  "entrypoints": { "client": ["com.recapture.ReCapture"] },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,7 @@
+.gradle/
+build/
+out/
+bin/
+run/
+.vscode/
+*.log
