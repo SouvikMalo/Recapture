@@ -146,7 +146,15 @@ public final class PacketCapture {
 
 		for (Entity entity : level.entitiesForRendering()) {
 			if (entity != self) {
-				int data = entity instanceof FallingBlockEntity falling ? Block.getId(falling.getBlockState()) : 0;
+				// The extra number in the spawn packet depends on the entity type.
+				int data = 0;
+				if (entity instanceof FallingBlockEntity falling) {
+					data = Block.getId(falling.getBlockState());
+				} else if (entity.getType() == net.minecraft.world.entity.EntityType.PAINTING
+						|| entity.getType() == net.minecraft.world.entity.EntityType.ITEM_FRAME
+						|| entity.getType() == net.minecraft.world.entity.EntityType.GLOW_ITEM_FRAME) {
+					data = entity.getDirection().get3DDataValue(); // which way it hangs
+				}
 				writePlay(new ClientboundAddEntityPacket(entity.getId(), entity.getUUID(), entity.getX(), entity.getY(),
 						entity.getZ(), entity.getXRot(), entity.getYRot(), entity.getType(), data,
 						entity.getDeltaMovement(), entity.getYHeadRot()), registry, PacketLog.PLAY);
