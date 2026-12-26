@@ -104,8 +104,6 @@ public final class WorldPlayback {
 
 			Object game = GameProtocols.CLIENTBOUND_TEMPLATE
 					.bind(RegistryFriendlyByteBuf.decorator(RegistryAccess.EMPTY)).codec();
-			byte[] spectator = encode(game,
-					new ClientboundGameEventPacket(ClientboundGameEventPacket.CHANGE_GAME_MODE, 3));
 			byte[] chunksStart = encode(game,
 					new ClientboundGameEventPacket(ClientboundGameEventPacket.LEVEL_CHUNKS_LOAD_START, 0));
 			byte[] position = encode(game, new ClientboundPlayerPositionPacket(1,
@@ -113,8 +111,8 @@ public final class WorldPlayback {
 							first.yaw(), first.pitch()), Set.of()));
 			byte[] keepAlive = encode(game, new ClientboundKeepAlivePacket(1L));
 
-			server = new ReplayServer(recording, login, List.of(spectator, chunksStart, position),
-					List.of(keepAlive, spectator));
+			server = new ReplayServer(recording, login, List.of(chunksStart, position),
+					List.of(keepAlive));
 			String address = "127.0.0.1:" + server.port();
 			ConnectScreen.startConnecting(parent, client, ServerAddress.parseString(address),
 					new ServerData("ReCapture replay", address, ServerData.Type.OTHER), false, null);

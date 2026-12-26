@@ -112,6 +112,7 @@ public final class RecordingManager {
 		if (writer == null || client.player == null || client.level == null) {
 			return;
 		}
+		PacketCapture.INSTANCE.tick(client);
 		long micros = (System.nanoTime() - startNanos) / 1_000L;
 		if (!writer.offer(PlayerRecorder.sample(client, micros)) && !warned) {
 			warned = true;

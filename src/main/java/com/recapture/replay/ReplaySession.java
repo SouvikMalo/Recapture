@@ -64,6 +64,7 @@ public final class ReplaySession {
 		stop(client);
 		active = new ReplaySession(client, timeline);
 		active.world = true;
+		client.options.hideGui = false; // the recorded HUD and hand
 	}
 
 	public static void stop(Minecraft client) {
@@ -134,6 +135,9 @@ public final class ReplaySession {
 			if (client.player != null && client.level != null && s.dimension().equals(dimension(client))) {
 				client.player.setPos(s.x(), s.y(), s.z());
 				client.player.setDeltaMovement(Vec3.ZERO);
+				// The hand follows the player's rotation, not the camera's.
+				client.player.setYRot(s.yaw());
+				client.player.setXRot(s.pitch());
 			}
 			return true;
 		}

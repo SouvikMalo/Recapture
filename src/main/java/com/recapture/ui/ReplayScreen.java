@@ -32,7 +32,7 @@ public final class ReplayScreen extends Screen {
 
 	@Override
 	protected void init() {
-		int y = height - 28;
+		int y = quit == null ? height - 28 : 6; // keep the recorded HUD visible
 		play = addRenderableWidget(Button.builder(Component.empty(), b -> session().togglePlay())
 				.bounds(8, y, 50, 20).build());
 		speed = addRenderableWidget(Button.builder(Component.empty(), b -> session().cycleSpeed())
@@ -69,7 +69,7 @@ public final class ReplayScreen extends Screen {
 		speed.setMessage(Component.literal(session.speed() + "x"));
 		timeline.sync(session);
 		super.render(graphics, mouseX, mouseY, delta);
-		graphics.drawCenteredString(font, warning, width / 2, height - 42, 0xFFFF5555);
+		graphics.drawCenteredString(font, warning, width / 2, quit == null ? height - 42 : 30, 0xFFFF5555);
 	}
 
 	/** Keep the world sharp: no blur or darkening. */

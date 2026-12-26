@@ -11,8 +11,21 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.BundlePacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
+import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerChatPacket;
+import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
+import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.configuration.ClientConfigurationPacketListener;
 import net.minecraft.network.protocol.configuration.ConfigurationProtocols;
@@ -59,6 +72,12 @@ public final class PacketCapture {
 	private RegistryAccess codecRegistry;
 	private StreamCodec<ByteBuf, Packet<?>> playCodec;
 
+	// Last recorded values of the state that only the client knows reliably.
+	private final ItemStack[] items = new ItemStack[41];
+	private float health, saturation, experienceProgress;
+	private int food, experienceTotal, experienceLevel, selectedSlot, gameMode, swingTime;
+	private boolean swinging;
+
 	private PacketCapture() {
 	}
 
@@ -73,7 +92,7 @@ public final class PacketCapture {
 		String type = packet.getClass().getSimpleName();
 		// Secrets, connection upkeep, and signed chat, which a replayed connection would reject.
 		for (String unwanted : new String[] {"Cookie", "Transfer", "KeepAlive", "Ping", "Disconnect",
-				"ResourcePack", "StartConfiguration", "PlayerChat", "DeleteChat"}) {
+				"ResourcePack", "StartConfiguration", "DeleteChat"}) {
 			if (type.contains(unwanted)) {
 				return;
 			}
@@ -100,6 +119,12 @@ public final class PacketCapture {
 					&& playerInfo.size() < 2000) {
 				playerInfo.add(packet);
 			}
+			if (packet instanceof ClientboundPlayerChatPacket chat) {
+				// Signed chat would be rejected on replay, so store what was displayed.
+				Component content = chat.unsignedContent() != null ? chat.unsignedContent()
+						: Component.literal(chat.body().content());
+				packet = new ClientboundSystemChatPacket(chat.chatType().decorate(content), false);
+			}
 			writePlay(packet, game.registryAccess(),
 					packet instanceof ClientboundLevelChunkWithLightPacket ? PacketLog.CHUNK : PacketLog.PLAY);
 		}
@@ -112,6 +137,7 @@ public final class PacketCapture {
 		log = new PacketLog(recording);
 		try {
 			snapshot(client);
+			recordState(client, true);
 			log.add((System.nanoTime() - startNanos) / 1_000L, PacketLog.SNAPSHOT_END, new byte[0]);
 		} catch (RuntimeException e) {
 			skipped++;
@@ -164,6 +190,13 @@ public final class PacketCapture {
 				writePlay(new ClientboundSetEntityDataPacket(entity.getId(), values), registry, PacketLog.PLAY);
 			}
 			if (entity instanceof LivingEntity living) {
+				var attributes = living.getAttributes().getSyncableAttributes();
+				if (!attributes.isEmpty()) {
+					writePlay(new ClientboundUpdateAttributesPacket(entity.getId(), attributes), registry, PacketLog.PLAY);
+				}
+				for (MobEffectInstance effect : living.getActiveEffects()) {
+					writePlay(new ClientboundUpdateMobEffectPacket(entity.getId(), effect, false), registry, PacketLog.PLAY);
+				}
 				List<Pair<EquipmentSlot, ItemStack>> equipment = new ArrayList<>();
 				for (EquipmentSlot slot : EquipmentSlot.values()) {
 					ItemStack stack = living.getItemBySlot(slot);
@@ -176,6 +209,65 @@ public final class PacketCapture {
 				}
 			}
 		}
+	}
+
+	/** Once per tick: records changes to the player's own HUD and hand. */
+	synchronized void tick(Minecraft client) {
+		if (log == null || client.player == null || client.getConnection() == null || client.gameMode == null) {
+			return;
+		}
+		try {
+			recordState(client, false);
+		} catch (RuntimeException e) {
+			skipped++;
+		}
+	}
+
+	private void recordState(Minecraft client, boolean all) {
+		LocalPlayer self = client.player;
+		RegistryAccess registry = client.getConnection().registryAccess();
+
+		int mode = client.gameMode.getPlayerMode().getId();
+		if (all || mode != gameMode) {
+			gameMode = mode;
+			writePlay(new ClientboundGameEventPacket(ClientboundGameEventPacket.CHANGE_GAME_MODE, mode),
+					registry, PacketLog.PLAY);
+		}
+		float newHealth = self.getHealth(), newSaturation = self.getFoodData().getSaturationLevel();
+		int newFood = self.getFoodData().getFoodLevel();
+		if (all || newHealth != health || newFood != food || newSaturation != saturation) {
+			health = newHealth;
+			food = newFood;
+			saturation = newSaturation;
+			writePlay(new ClientboundSetHealthPacket(health, food, saturation), registry, PacketLog.PLAY);
+		}
+		if (all || self.experienceProgress != experienceProgress || self.totalExperience != experienceTotal
+				|| self.experienceLevel != experienceLevel) {
+			experienceProgress = self.experienceProgress;
+			experienceTotal = self.totalExperience;
+			experienceLevel = self.experienceLevel;
+			writePlay(new ClientboundSetExperiencePacket(experienceProgress, experienceTotal, experienceLevel),
+					registry, PacketLog.PLAY);
+		}
+		for (int slot = 0; slot < items.length; slot++) {
+			ItemStack stack = self.getInventory().getItem(slot);
+			if (all || !ItemStack.matches(stack, items[slot])) {
+				items[slot] = stack.copy();
+				writePlay(new ClientboundSetPlayerInventoryPacket(slot, items[slot]), registry, PacketLog.PLAY);
+			}
+		}
+		int selected = self.getInventory().getSelectedSlot();
+		if (all || selected != selectedSlot) {
+			selectedSlot = selected;
+			writePlay(new ClientboundSetHeldSlotPacket(selected), registry, PacketLog.PLAY);
+		}
+		if (self.swinging && (!swinging || swingTime > self.swingTime)) {
+			writePlay(new ClientboundAnimatePacket(self, self.swingingArm == InteractionHand.OFF_HAND
+					? ClientboundAnimatePacket.SWING_OFF_HAND : ClientboundAnimatePacket.SWING_MAIN_HAND),
+					registry, PacketLog.PLAY);
+		}
+		swinging = self.swinging;
+		swingTime = self.swingTime;
 	}
 
 	synchronized boolean incomplete() {
