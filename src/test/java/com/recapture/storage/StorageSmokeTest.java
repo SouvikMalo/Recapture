@@ -79,6 +79,9 @@ public final class StorageSmokeTest {
 
 		testServer(root.resolve("server.rcr"));
 
+		BodyState body = new BodyState(1, 5, true, 10f, 20f, 3f, 0.5f);
+		check(BodyState.fromBytes(body.toBytes()).equals(body), "body round trip");
+
 		System.out.println("Storage test passed (recovered " + read.size() + "/250 after truncation)");
 	}
 

@@ -1,6 +1,7 @@
 package com.recapture.recorder;
 
 import com.mojang.datafixers.util.Pair;
+import com.recapture.storage.BodyState;
 import com.recapture.storage.PacketLog;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -50,6 +51,10 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.slf4j.LoggerFactory;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.core.Holder;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.level.block.state.BlockState;
@@ -235,6 +240,7 @@ public final class PacketCapture {
 		}
 		try {
 			recordState(client, false);
+			writeBody(client);
 		} catch (RuntimeException e) {
 			skipped++;
 		}
@@ -320,17 +326,32 @@ public final class PacketCapture {
 		}
 	}
 
-	/** Once per frame: camera type (F5) and body pose, stored when they change. */
+	/** Once per frame: stores a change of view or pose without waiting for the next tick. */
 	synchronized void local(Minecraft client) {
 		if (log == null || client.player == null) {
 			return;
 		}
-		int newCamera = client.options.getCameraType().ordinal();
-		int newPose = client.player.getPose().ordinal();
-		if (newCamera != cameraType || newPose != pose) {
-			cameraType = newCamera;
-			pose = newPose;
-			log.add((System.nanoTime() - startNanos) / 1_000L, PacketLog.LOCAL, new byte[] {(byte) newCamera, (byte) newPose});
+		if (client.options.getCameraType().ordinal() != cameraType || client.player.getPose().ordinal() != pose) {
+			writeBody(client);
+		}
+	}
+
+	private void writeBody(Minecraft client) {
+		LocalPlayer self = client.player;
+		cameraType = client.options.getCameraType().ordinal();
+		pose = self.getPose().ordinal();
+		BodyState body = new BodyState(cameraType, pose, self.isCrouching(), self.yBodyRot, self.yHeadRot,
+				self.walkAnimation.position(1), self.walkAnimation.speed(1));
+		log.add((System.nanoTime() - startNanos) / 1_000L, PacketLog.LOCAL, body.toBytes());
+	}
+
+	/** A sound that only this client heard because it caused it. */
+	public synchronized void sound(Holder<SoundEvent> sound, SoundSource source, double x, double y, double z,
+			float volume, float pitch, long seed) {
+		Minecraft client = Minecraft.getInstance();
+		if (log != null && client.getConnection() != null) {
+			writePlay(new ClientboundSoundPacket(sound, source, x, y, z, volume, pitch, seed),
+					client.getConnection().registryAccess(), PacketLog.PLAY);
 		}
 	}
 

@@ -25,7 +25,7 @@ public abstract class CameraMixin {
 			float partialTick, CallbackInfo ci) {
 		ReplaySession session = ReplaySession.active();
 		if (session != null) {
-			CameraSample sample = session.frame();
+			CameraSample sample = session.frame(partialTick);
 			setRotation(sample.yaw(), sample.pitch());
 			setPosition(sample.x(), sample.y(), sample.z());
 		}

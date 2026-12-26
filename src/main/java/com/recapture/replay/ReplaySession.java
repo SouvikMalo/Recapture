@@ -1,5 +1,7 @@
 package com.recapture.replay;
 
+import com.recapture.mixin.WalkAnimationAccessor;
+import com.recapture.storage.BodyState;
 import com.recapture.storage.CameraSample;
 import com.recapture.storage.PlayerSample;
 import net.minecraft.client.CameraType;
@@ -8,6 +10,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 
@@ -111,7 +114,7 @@ public final class ReplaySession {
 	}
 
 	/** Advances the clock by real time and returns the camera for this frame. */
-	public CameraSample frame() {
+	public CameraSample frame(float partialTick) {
 		long now = System.nanoTime();
 		// The clock waits until the server has switched us to spectator.
 		Minecraft client = Minecraft.getInstance();
@@ -124,12 +127,8 @@ public final class ReplaySession {
 			}
 		}
 		lastNanos = now;
-		if (world) {
-			// Third person also makes the game draw the player and hide the hand.
-			CameraType type = CameraType.values()[timeline.localAt(time)[0]];
-			if (client.options.getCameraType() != type) {
-				client.options.setCameraType(type);
-			}
+		if (world && client.player != null) {
+			pose(client, partialTick);
 		}
 		return timeline.cameraAt(time);
 	}
@@ -144,13 +143,6 @@ public final class ReplaySession {
 			if (client.player != null && client.level != null && s.dimension().equals(dimension(client))) {
 				client.player.setPos(s.x(), s.y(), s.z());
 				client.player.setDeltaMovement(Vec3.ZERO);
-				// The hand follows the player's rotation, not the camera's.
-				client.player.setYRot(s.yaw());
-				client.player.setXRot(s.pitch());
-				client.player.setYHeadRot(s.yaw());
-				client.player.setYBodyRot(s.yaw());
-				client.player.setPose(Pose.values()[timeline.localAt(time)[1]]);
-				animateLegs(client.player, s);
 			}
 			return true;
 		}
@@ -167,16 +159,59 @@ public final class ReplaySession {
 		return true;
 	}
 
-	private PlayerSample lastBody;
+	// The game draws entities about one tick behind, and the recorded camera includes that delay.
+	private static final long LAG_MICROS = 50_000;
+	private boolean crouching;
 
-	/** Moving by setPos does not swing the legs, so drive the walk animation from the path. */
-	private void animateLegs(LocalPlayer player, PlayerSample now) {
-		double moved = lastBody == null ? 0 : Math.hypot(now.x() - lastBody.x(), now.z() - lastBody.z());
-		lastBody = now;
-		if (playing && moved > 0 && moved < 4) {
-			// Raised to make up for the game's own update towards standing still in the same tick.
-			player.walkAnimation.update((float) Math.min(moved / speed() * 4, 1) * 1.6f, 0.4f, 1);
+	/** Sets the replayed player's body and hand for this frame. */
+	private void pose(Minecraft client, float partialTick) {
+		LocalPlayer player = client.player;
+		long shown = Math.max(0, time - LAG_MICROS);
+		BodyState body = timeline.bodyAt(shown);
+		PlayerSample at = timeline.smoothPlayerAt(shown);
+		if (!at.dimension().equals(dimension(client))) {
+			return;
 		}
+		// Third person also makes the game draw the player and hide the hand.
+		CameraType type = CameraType.values()[timeline.bodyAt(time).camera()];
+		if (client.options.getCameraType() != type) {
+			client.options.setCameraType(type);
+		}
+
+		player.setPos(at.x(), at.y(), at.z());
+		player.xo = player.xOld = at.x();
+		player.yo = player.yOld = at.y();
+		player.zo = player.zOld = at.z();
+
+		boolean firstPerson = type == CameraType.FIRST_PERSON;
+		float yaw = firstPerson ? timeline.cameraAt(time).yaw() : at.yaw();
+		float pitch = firstPerson ? timeline.cameraAt(time).pitch() : at.pitch();
+		player.setYRot(yaw);
+		player.setXRot(pitch);
+		player.yRotO = yaw;
+		player.xRotO = pitch;
+		player.yHeadRot = player.yHeadRotO = Float.isNaN(body.headYaw()) ? yaw : body.headYaw();
+		player.yBodyRot = player.yBodyRotO = Float.isNaN(body.bodyYaw()) ? yaw : body.bodyYaw();
+
+		// The hand trails slightly behind the view. Set it every frame so that it does not shake.
+		CameraSample earlier = timeline.cameraAt(shown);
+		player.yBob = player.yBobO = yaw - Mth.wrapDegrees(yaw - (firstPerson ? earlier.yaw() : yaw));
+		player.xBob = player.xBobO = firstPerson ? earlier.pitch() : pitch;
+
+		crouching = body.crouching();
+		player.setPose(Pose.values()[body.pose()]);
+		WalkAnimationAccessor walk = (WalkAnimationAccessor) player.walkAnimation;
+		walk.recapture$setSpeed(body.walkSpeed());
+		walk.recapture$setSpeedOld(body.walkSpeed());
+		walk.recapture$setPosition(body.walkPosition() + body.walkSpeed() * (1 - partialTick));
+	}
+
+	public boolean crouching() {
+		return crouching;
+	}
+
+	public boolean isWorld() {
+		return world;
 	}
 
 	public float fov() {

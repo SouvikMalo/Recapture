@@ -1,5 +1,6 @@
 package com.recapture.replay;
 
+import com.recapture.storage.BodyState;
 import com.recapture.storage.CameraSample;
 import com.recapture.storage.PacketLog;
 import com.recapture.storage.PlayerSample;
@@ -22,7 +23,7 @@ public final class ReplayTimeline {
 	private final List<CameraSample> camera;
 
 	/** Camera type and pose, keyed by the time they changed. */
-	private final TreeMap<Long, byte[]> local = new TreeMap<>();
+	private final TreeMap<Long, BodyState> local = new TreeMap<>();
 
 	private ReplayTimeline(List<PlayerSample> movement, List<CameraSample> camera) {
 		this.movement = movement;
@@ -50,7 +51,7 @@ public final class ReplayTimeline {
 			try (PacketLog.Cursor log = PacketLog.open(recording)) {
 				for (PacketLog.Entry e = log.next(); e != null; e = log.next()) {
 					if (e.kind() == PacketLog.LOCAL && e.data().length >= 2) {
-						timeline.local.put(e.micros(), e.data());
+						timeline.local.put(e.micros(), BodyState.fromBytes(e.data()));
 					}
 				}
 			}
@@ -58,13 +59,41 @@ public final class ReplayTimeline {
 		return timeline;
 	}
 
-	/** Returns {camera type, pose}; first person and standing for older recordings. */
-	public byte[] localAt(long time) {
-		Map.Entry<Long, byte[]> entry = local.floorEntry(time);
-		if (entry == null) {
-			entry = local.firstEntry();
+	/** Smoothly interpolated; first person and standing for older recordings. */
+	public BodyState bodyAt(long time) {
+		Map.Entry<Long, BodyState> before = local.floorEntry(time);
+		if (before == null) {
+			before = local.firstEntry();
 		}
-		return entry == null ? new byte[] {0, 0} : entry.getValue();
+		if (before == null) {
+			return new BodyState(0, 0, false, Float.NaN, Float.NaN, 0, 0);
+		}
+		BodyState a = before.getValue();
+		Map.Entry<Long, BodyState> after = local.higherEntry(time);
+		if (after == null || time <= before.getKey() || after.getKey() - before.getKey() > MAX_GAP_MICROS) {
+			return a;
+		}
+		BodyState b = after.getValue();
+		float t = (float) (time - before.getKey()) / (after.getKey() - before.getKey());
+		return new BodyState(a.camera(), a.pose(), a.crouching(), angle(a.bodyYaw(), b.bodyYaw(), t),
+				angle(a.headYaw(), b.headYaw(), t),
+				a.walkPosition() + (b.walkPosition() - a.walkPosition()) * t,
+				a.walkSpeed() + (b.walkSpeed() - a.walkSpeed()) * t);
+	}
+
+	/** Like playerAt, but moving smoothly between ticks. */
+	public PlayerSample smoothPlayerAt(long time) {
+		PlayerSample a = playerAt(time);
+		PlayerSample b = playerAt(a.timeMicros() + 75_000);
+		long gap = b.timeMicros() - a.timeMicros();
+		double dx = b.x() - a.x(), dy = b.y() - a.y(), dz = b.z() - a.z();
+		if (gap <= 0 || time <= a.timeMicros() || !a.dimension().equals(b.dimension())
+				|| dx * dx + dy * dy + dz * dz > TELEPORT_BLOCKS * TELEPORT_BLOCKS) {
+			return a;
+		}
+		double t = Math.min(1, (double) (time - a.timeMicros()) / gap);
+		return new PlayerSample(time, a.dimension(), a.x() + dx * t, a.y() + dy * t, a.z() + dz * t,
+				angle(a.yaw(), b.yaw(), t), angle(a.pitch(), b.pitch(), t), a.eyeHeight(), a.paused());
 	}
 
 	public long durationMicros() {
