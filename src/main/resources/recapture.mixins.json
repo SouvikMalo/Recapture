@@ -2,6 +2,6 @@
   "required": true,
   "package": "com.recapture.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["CameraMixin", "ClientLevelMixin", "LocalPlayerMixin", "MinecraftMixin", "WalkAnimationAccessor", "ConnectionMixin", "GameRendererMixin", "MultiPlayerGameModeAccessor", "MultiPlayerGameModeMixin"],
+  "client": ["AdvancementTabAccessor", "AdvancementsScreenAccessor", "CameraMixin", "ChatScreenAccessor", "CreativeScreenAccessor", "DeltaTimerMixin", "WindowAccessor", "ClientLevelMixin", "LocalPlayerMixin", "MinecraftMixin", "WalkAnimationAccessor", "ConnectionMixin", "GameRendererMixin", "MultiPlayerGameModeAccessor", "MultiPlayerGameModeMixin"],
   "injectors": { "defaultRequire": 1 }
 }

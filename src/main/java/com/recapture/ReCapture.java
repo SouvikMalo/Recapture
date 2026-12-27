@@ -3,6 +3,7 @@ package com.recapture;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.recapture.recorder.RecordingManager;
+import com.recapture.ui.ExportScreen;
 import com.recapture.ui.RecordingInfo;
 import com.recapture.ui.RecordingListScreen;
 import com.recapture.replay.ReplaySession;
@@ -81,7 +82,10 @@ public final class ReCapture implements ClientModInitializer {
 			if (screen instanceof TitleScreen) {
 				Screens.getButtons(screen).add(Button.builder(Component.literal("ReCapture"),
 						b -> client.setScreen(new RecordingListScreen(root, screen,
-								name -> playback.play(root.resolve(name), screen))))
+								name -> playback.play(root.resolve(name), screen),
+								name -> client.setScreen(new ExportScreen(client.screen,
+										FabricLoader.getInstance().getConfigDir().resolve("recapture-export.properties"),
+										settings -> playback.export(root.resolve(name), screen, settings))))))
 						.bounds(Math.max(2, width / 2 - 168), height / 4 + 48, 64, 20).build());
 			}
 		});

@@ -90,7 +90,7 @@ public final class ReplayTimeline {
 	public UiState uiAt(long time) {
 		Map.Entry<Long, UiState> before = screens.floorEntry(time);
 		if (before == null) {
-			return new UiState(UiState.NONE, false, 0, 0);
+			return new UiState(UiState.NONE, false, 0, 0, "", "", 0, 0, 0);
 		}
 		UiState a = before.getValue();
 		Map.Entry<Long, UiState> after = screens.higherEntry(time);
@@ -100,8 +100,7 @@ public final class ReplayTimeline {
 		}
 		UiState b = after.getValue();
 		float t = (float) (time - before.getKey()) / (after.getKey() - before.getKey());
-		return new UiState(a.screen(), a.debug(), a.mouseX() + (b.mouseX() - a.mouseX()) * t,
-				a.mouseY() + (b.mouseY() - a.mouseY()) * t);
+		return a.withMouse(a.mouseX() + (b.mouseX() - a.mouseX()) * t, a.mouseY() + (b.mouseY() - a.mouseY()) * t);
 	}
 
 	/** Like playerAt, but moving smoothly between ticks. */

@@ -2,6 +2,7 @@ package com.recapture.ui;
 
 import com.recapture.replay.ReplaySession;
 import com.recapture.storage.UiState;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.advancements.AdvancementsScreen;
@@ -28,6 +29,7 @@ public final class ReplayScreen extends Screen {
 	private int recordedAge;
 	private boolean recordedConfirmed;
 	private boolean leaving;
+	private boolean exporting;
 
 	private final Runnable quit; // non-null for world playback
 
@@ -49,7 +51,8 @@ public final class ReplayScreen extends Screen {
 				.bounds(62, y, 40, 20).build());
 		timeline = addRenderableWidget(new Timeline(106, y, width - 114));
 		timeline.active = quit == null; // no seeking in world playback yet
-		hidden = false;
+		hidden = exporting;
+		play.visible = speed.visible = timeline.visible = !hidden;
 		if (recorded != null) {
 			recorded.resize(width, height);
 		}
@@ -73,6 +76,13 @@ public final class ReplayScreen extends Screen {
 		}
 		warning = session.tick(minecraft) ? ""
 				: "Paused: needs spectator mode and the same dimension. Seek back, or press Esc.";
+	}
+
+	/** Nothing of the controls may appear in the video. */
+	public void startExport() {
+		exporting = true;
+		hidden = true;
+		play.visible = speed.visible = timeline.visible = false;
 	}
 
 	/** Called for screen changes while these controls are open. True means handled here. */
@@ -119,6 +129,10 @@ public final class ReplayScreen extends Screen {
 			if (!(recorded instanceof AdvancementsScreen)) {
 				show(new AdvancementsScreen(minecraft.getConnection().getAdvancements()));
 			}
+		} else if (ui.screen() == UiState.CHAT) {
+			if (!(recorded instanceof ChatScreen)) {
+				show(new ChatScreen("", false));
+			}
 		}
 		if (recorded == null) {
 			return;
@@ -131,6 +145,7 @@ public final class ReplayScreen extends Screen {
 			minecraft.player.containerMenu = minecraft.player.inventoryMenu;
 		} else {
 			recorded.tick();
+			ScreenStates.apply(recorded, ui);
 		}
 	}
 
@@ -164,8 +179,8 @@ public final class ReplayScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		ReplaySession session = session();
-		if (session == null) {
-			return super.keyPressed(event);
+		if (session == null || exporting) {
+			return super.keyPressed(event); // only Esc does anything while exporting
 		}
 		switch (event.key()) {
 			case GLFW.GLFW_KEY_SPACE -> session.togglePlay();

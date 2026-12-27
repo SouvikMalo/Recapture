@@ -1,5 +1,7 @@
 package com.recapture.storage;
 
+import com.recapture.export.ExportSettings;
+import com.recapture.export.FFmpegExporter;
 import com.recapture.replay.ReplayServer;
 import com.recapture.replay.ReplayTimeline;
 
@@ -82,8 +84,10 @@ public final class StorageSmokeTest {
 		BodyState body = new BodyState(1, 5, true, 10f, 20f, 3f, 0.5f);
 		check(BodyState.fromBytes(body.toBytes()).equals(body), "body round trip");
 
-		UiState ui = new UiState(UiState.CONTAINER, true, -12.5f, 30f);
+		UiState ui = new UiState(UiState.CHAT, true, -12.5f, 30f, "3", "héllo /gam", 4, 1.5, -2);
 		check(UiState.fromBytes(ui.toBytes()).equals(ui), "ui round trip");
+
+		testEncoder(root);
 
 		System.out.println("Storage test passed (recovered " + read.size() + "/250 after truncation)");
 	}
@@ -123,6 +127,31 @@ public final class StorageSmokeTest {
 	private static int frame(InputStream in) throws IOException {
 		check(in.read() == 1, "frame length");
 		return in.read();
+	}
+
+	/** Runs only where FFmpeg is installed. */
+	private static void testEncoder(Path root) throws Exception {
+		ExportSettings settings = new ExportSettings();
+		settings.width = 320;
+		settings.height = 240;
+		settings.encoder = "auto"; // must fall back where there is no Quick Sync
+		Path video = root.resolve("exports").resolve("test.mp4");
+		FFmpegExporter encoder;
+		try {
+			encoder = new FFmpegExporter(settings, video, 160, 120);
+		} catch (IOException e) {
+			System.out.println("FFmpeg not found, encoder test skipped");
+			return;
+		}
+		int[] frame = new int[160 * 120];
+		for (int i = 0; i < 30; i++) {
+			while (!encoder.ready()) {
+				Thread.sleep(5);
+			}
+			encoder.add(frame.clone());
+		}
+		check(encoder.finish().startsWith("Saved") && Files.size(video) > 0, "encode");
+		System.out.println("Encoder test passed");
 	}
 
 	private static void check(boolean ok, String message) {

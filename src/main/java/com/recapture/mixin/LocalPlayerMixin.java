@@ -23,8 +23,13 @@ public abstract class LocalPlayerMixin {
 	}
 
 	/** Own footsteps and similar sounds never come from the server. */
-	@Inject(method = "playSound", at = @At("HEAD"))
+	@Inject(method = "playSound", at = @At("HEAD"), cancellable = true)
 	private void recapture$sound(SoundEvent sound, float volume, float pitch, CallbackInfo ci) {
+		ReplaySession session = ReplaySession.active();
+		if (session != null && session.isWorld()) {
+			ci.cancel(); // the recorded copy is played; without this, eating is heard twice
+			return;
+		}
 		LocalPlayer self = (LocalPlayer) (Object) this;
 		PacketCapture.INSTANCE.sound(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), self.getSoundSource(),
 				self.getX(), self.getY(), self.getZ(), volume, pitch, self.getRandom().nextLong());

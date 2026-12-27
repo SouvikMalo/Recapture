@@ -1,5 +1,6 @@
 package com.recapture.replay;
 
+import com.recapture.export.VideoExport;
 import com.recapture.mixin.WalkAnimationAccessor;
 import com.recapture.storage.BodyState;
 import com.recapture.storage.CameraSample;
@@ -131,6 +132,9 @@ public final class ReplaySession {
 			}
 		}
 		lastNanos = now;
+		if (world && VideoExport.active() != null) {
+			time = VideoExport.active().replayMicros(); // exact frame times, however slow the computer
+		}
 		if (world && client.player != null) {
 			pose(client, partialTick);
 		}

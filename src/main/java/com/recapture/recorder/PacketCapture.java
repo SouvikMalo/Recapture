@@ -4,6 +4,7 @@ import com.mojang.datafixers.util.Pair;
 import com.recapture.storage.BodyState;
 import com.recapture.storage.PacketLog;
 import com.recapture.storage.UiState;
+import com.recapture.ui.ScreenStates;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.client.Minecraft;
@@ -52,6 +53,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.slf4j.LoggerFactory;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
@@ -327,19 +329,27 @@ public final class PacketCapture {
 		int type = pauseMenu ? UiState.PAUSE
 				: screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen ? UiState.INVENTORY
 				: screen instanceof AdvancementsScreen ? UiState.ADVANCEMENTS
-				: screen instanceof AbstractContainerScreen ? UiState.CONTAINER : UiState.NONE;
+				: screen instanceof AbstractContainerScreen ? UiState.CONTAINER
+				: screen instanceof ChatScreen ? UiState.CHAT : UiState.NONE;
 
 		if (!pauseMenu && screen instanceof AbstractContainerScreen && !(screen instanceof CreativeModeInventoryScreen)) {
 			recordSlots(client);
 		} else {
 			menu = null;
+			// Creative inventory: only the item held by the mouse needs recording.
+			if (screen instanceof CreativeModeInventoryScreen
+					&& !ItemStack.matches(client.player.containerMenu.getCarried(), carried)) {
+				carried = client.player.containerMenu.getCarried().copy();
+				writePlay(new ClientboundSetCursorItemPacket(carried), client.getConnection().registryAccess(),
+						PacketLog.PLAY);
+			}
 		}
 
 		var window = client.getWindow();
 		double x = client.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth();
 		double y = client.mouseHandler.ypos() * window.getGuiScaledHeight() / window.getScreenHeight();
 		boolean inGame = screen == null;
-		UiState state = new UiState(type, client.debugEntries.isOverlayVisible(),
+		UiState state = ScreenStates.read(screen, type, client.debugEntries.isOverlayVisible(),
 				inGame ? 0 : (float) (x - window.getGuiScaledWidth() / 2.0),
 				inGame ? 0 : (float) (y - window.getGuiScaledHeight() / 2.0));
 		log.add((System.nanoTime() - startNanos) / 1_000L, PacketLog.UI, state.toBytes());

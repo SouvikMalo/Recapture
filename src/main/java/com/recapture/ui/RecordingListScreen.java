@@ -20,6 +20,8 @@ public final class RecordingListScreen extends Screen {
 	private String details = "";
 	private boolean empty;
 	private Consumer<String> onPlay;
+	private Consumer<String> onExport;
+	private Button exportButton;
 	private Button playButton;
 	private String selected;
 
@@ -31,12 +33,13 @@ public final class RecordingListScreen extends Screen {
 	}
 
 	/** Title screen version: shows recording details, since there is no world to replay in. */
-	public RecordingListScreen(Path root, Screen parent, Consumer<String> onPlay) {
+	public RecordingListScreen(Path root, Screen parent, Consumer<String> onPlay, Consumer<String> onExport) {
 		super(Component.literal("ReCapture recordings"));
 		this.root = root;
 		this.onPick = null;
 		this.parent = parent;
 		this.onPlay = onPlay;
+		this.onExport = onExport;
 	}
 
 	@Override
@@ -62,9 +65,12 @@ public final class RecordingListScreen extends Screen {
 		}
 		if (parent != null) {
 			addRenderableWidget(Button.builder(Component.literal("Back"), b -> onClose())
-					.bounds(width / 2 - 104, height - 26, 100, 20).build());
+					.bounds(width / 2 - 154, height - 26, 100, 20).build());
 			playButton = addRenderableWidget(Button.builder(Component.literal("Play"), b -> onPlay.accept(selected))
-					.bounds(width / 2 + 4, height - 26, 100, 20).build());
+					.bounds(width / 2 - 50, height - 26, 100, 20).build());
+			exportButton = addRenderableWidget(Button.builder(Component.literal("Export"), b -> onExport.accept(selected))
+					.bounds(width / 2 + 54, height - 26, 100, 20).build());
+			exportButton.active = selected != null;
 			playButton.active = selected != null;
 		}
 	}
@@ -73,6 +79,7 @@ public final class RecordingListScreen extends Screen {
 		details = "Reading...";
 		selected = name;
 		playButton.active = true;
+		exportButton.active = true;
 		CompletableFuture.supplyAsync(() -> {
 			try {
 				return RecordingInfo.describe(root.resolve(name));

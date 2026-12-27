@@ -36,7 +36,7 @@ with `--release 21` and runs on Java 21. The devcontainer installs it for you.
        ./gradlew build
 
 The first build downloads Minecraft and takes several minutes. The mod is
-`build/libs/recapture-0.9.0.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
+`build/libs/recapture-0.11.2.jar` (not the `-sources` jar). Storage test only: `./gradlew storageTest`.
 
 ## Test on Windows
 1. Install Fabric Loader 0.20.1 or newer for 1.21.11 with the installer from fabricmc.net.
@@ -120,8 +120,19 @@ person your character is drawn and the hand is hidden. Needs new recordings.
 Records body and head angle, walk cycle and crouching each tick, and applies them every frame.
 Records sounds only this client hears (placing blocks, footsteps). Not yet: walking view bob.
 
-## Screens (0.9.0, not yet compiled or run)
+## Screens (0.9.0, tested on the developer's PC)
 Replays the inventory, containers (chest, furnace, crafting and so on), pause menu (anything opened
 from it shows as the pause menu), advancements and the F3 overlay. Slot highlight follows the
 recorded mouse; no cursor is drawn. Not recorded: chat typing, recipe book and creative tab
 choices, advancement tab and scrolling. F3 shows values from the replay, such as its own FPS.
+
+## Typing and scrolling (0.10.0, tested on the developer's PC)
+Chat typing, creative tab, search and scrolling, and advancement tab and scrolling are recorded 20
+times a second. Fixes doubled sounds such as eating. Not recorded: recipe book, chat history scroll.
+
+## Video export (0.11.1: 0.11.0 ran; these fixes are not yet compiled)
+Needs FFmpeg for Windows (not needed to record). Title screen > ReCapture > pick > Export. Output
+goes to `recordings/exports/`. Frames are rendered at fixed time steps, so slow computers give the
+same video, only later. **No sound yet.** Do not minimise or resize the window while exporting; it may
+look cropped. Progress is shown in the window title. Esc cancels. "auto" uses Intel Quick Sync if
+FFmpeg can, otherwise libx264 limited to the chosen CPU threads.

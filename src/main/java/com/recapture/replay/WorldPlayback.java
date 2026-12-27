@@ -1,6 +1,12 @@
 package com.recapture.replay;
 
 import com.mojang.authlib.GameProfile;
+import com.recapture.export.ExportSettings;
+import com.recapture.export.VideoExport;
+import com.recapture.storage.RecordingMetadata;
+import com.recapture.storage.RecordingReader;
+import net.minecraft.client.gui.screens.AlertScreen;
+import net.minecraft.network.chat.Component;
 import com.recapture.storage.PacketLog;
 import com.recapture.storage.PlayerSample;
 import com.recapture.ui.ReplayScreen;
@@ -43,9 +49,23 @@ public final class WorldPlayback {
 	private ReplayTimeline timeline;
 	private ReplayServer server;
 	private ReplayScreen controls;
+	private ExportSettings export; // null when only watching
+	private RecordingMetadata metadata;
+	private CompletableFuture<String> result;
+	private boolean leaving;
 
 	public void play(Path directory, Screen back) {
+		start(directory, back, null);
+	}
+
+	public void export(Path directory, Screen back, ExportSettings settings) {
+		start(directory, back, settings);
+	}
+
+	private void start(Path directory, Screen back, ExportSettings settings) {
 		quit();
+		export = settings;
+		leaving = false;
 		recording = directory;
 		parent = back;
 		loading = CompletableFuture.supplyAsync(() -> {
@@ -53,6 +73,7 @@ public final class WorldPlayback {
 				if (PacketLog.read(directory) == null) {
 					throw new IOException("This recording has no world data");
 				}
+				metadata = RecordingReader.readMetadata(directory);
 				return ReplayTimeline.load(directory);
 			} catch (IOException e) {
 				throw new UncheckedIOException(e);
@@ -64,6 +85,13 @@ public final class WorldPlayback {
 		if (loading != null && loading.isDone()) {
 			connect(client);
 		}
+		if (result != null && result.isDone() && client.level == null) {
+			String message = result.join();
+			result = null;
+			Screen back = parent;
+			client.setScreen(new AlertScreen(() -> client.setScreen(back), Component.literal("ReCapture"),
+					Component.literal(message)));
+		}
 		if (server == null) {
 			return;
 		}
@@ -74,6 +102,9 @@ public final class WorldPlayback {
 				ReplaySession.startWorld(client, timeline);
 				controls = new ReplayScreen(this::quit);
 				client.setScreen(controls);
+				if (export != null) {
+					beginExport(client, session());
+				}
 			}
 			return;
 		}
@@ -82,11 +113,35 @@ public final class WorldPlayback {
 			end(client);
 			return;
 		}
+		VideoExport video = VideoExport.active();
+		if (video != null && video.finished()) {
+			result = video.stop(client);
+			controls.onClose();
+			return;
+		}
 		server.setClock(session.time());
 		// Recorded packets may open a death screen or a container over the controls.
 		if (client.screen == null || client.screen instanceof DeathScreen
 				|| client.screen instanceof AbstractContainerScreen) {
 			client.setScreen(controls);
+		}
+	}
+
+	private static ReplaySession session() {
+		return ReplaySession.active();
+	}
+
+	private void beginExport(Minecraft client, ReplaySession session) {
+		String name = recording.getFileName().toString().replace(".rcr", "") + "_" + export.width + "x"
+				+ export.height + "_" + export.fps + "fps.mp4";
+		try {
+			VideoExport.start(client, export, recording.resolveSibling("exports").resolve(name), metadata,
+					session.duration());
+			controls.startExport();
+		} catch (IOException | RuntimeException e) {
+			LoggerFactory.getLogger("ReCapture").error("Could not start export", e);
+			result = CompletableFuture.completedFuture("Could not start FFmpeg: " + e.getMessage());
+			controls.onClose();
 		}
 	}
 
@@ -137,13 +192,22 @@ public final class WorldPlayback {
 
 	/** Closes the connection; the game then shows its "disconnected" screen. */
 	public void quit() {
+		Minecraft client = Minecraft.getInstance();
+		if (VideoExport.active() != null) {
+			result = VideoExport.active().stop(client); // cancelled by the player
+		}
+		leaving = true;
 		if (server != null) {
 			server.close();
 		}
 	}
 
 	private void end(Minecraft client) {
+		boolean wanted = leaving;
 		quit();
+		if (wanted && result == null) {
+			client.setScreen(parent); // no need to show the "disconnected" screen
+		}
 		server = null;
 		controls = null;
 		timeline = null;
